@@ -4,21 +4,23 @@
 
 GarlicSMTP is security-sensitive Alpha software designed to transport email through Tor Onion Services. Responsible security and privacy reports are welcome, including reports from independent researchers and auditors.
 
-This policy applies to the **tagged experimental Alpha baseline `v0.1.2-alpha`**. The project maintainer confirms that the tag exists on GitHub and that `pyproject.toml` and `garlicsmtp/__init__.py` declare `0.1.2a0`. These confirmations are not an independent inspection of the tagged source tree. A Git tag does **not** establish publication of a GitHub Release or validation of new wheel/source-distribution artifacts. Previously inspected installed metadata and distribution archives reflected earlier versions; their status is historical and does not establish the contents of any current artifacts.
+This edition is prepared for **GarlicSMTP Alpha v0.1.5** (Python package version `0.1.5a0`), as of 10 December 2026. Source and packaging metadata have been reconciled. Publication, final artifact inspection and release validation remain pending. A Git tag or version number alone does not establish artifact qualification or a security-maintenance commitment.
 
-GarlicSMTP has **not undergone an independent professional security audit**. Internal review, automated tests, and successful Tor communication cannot guarantee anonymity, confidentiality, integrity, or resistance to endpoint compromise. Assess the deployment environment and threat model before using GarlicSMTP for sensitive communications.
+The internal cybersecurity audit concluded on 9 December 2026 with residual findings. GarlicSMTP has not undergone an independent professional security audit. It remains experimental software and should not be relied upon as the sole communication mechanism in high-assurance or safety-critical environments.
 
 ## Security properties and their limits
 
-The Alpha implementation uses a password-unlocked 32-byte data-encryption key (DEK) and SQLCipher for the Received, Sent, and Queue databases. Local attachment content and metadata use authenticated GSAT v1 files. GUI and mailbox CLI flows unlock the DEK before database access; SMTP reception uses an application builder supplied with the DEK. These are descriptions of the implementation and its intended protections, **not an independent cryptographic certification**.
+GarlicSMTP combines Onion Service transport, application-level end-to-end encryption and signature verification, persistent key pinning, authenticated local encryption and protocol resource limits. These complementary controls address different threats; none guarantees security independently.
 
-Earlier read-only checks of selected development databases did not find plaintext SQLite headers, and selected attachment files were identified as GSAT v1. Those observations do not cover every database, temporary file, backup, export, private key, or deployment configuration and do not prove that all data at rest is encrypted.
+The reviewed implementation uses X25519, Ed25519, ChaCha20-Poly1305 and domain-separated HKDF derivation. Public encryption keys are checked for usable exchange; existing invalid pins are not silently repaired. Signature verification depends on the trust and pinning model. No plaintext fallback was identified in the examined encrypted delivery paths. This is a scoped finding, not a guarantee about every possible execution path or message.
 
-A previously documented CLI `start` bootstrap behavior failed closed when no DEK was available. Its exact behavior in the v0.1.2-alpha candidate remains a release-verification item; this policy does not assert that the limitation persists or has been resolved. No migration of legacy plaintext data has been certified here.
+The implementation uses a password- or recovery-unlocked 32-byte data-encryption key (DEK) and SQLCipher for Received, Sent and Queue databases. Local attachment content and metadata use authenticated GSAT v1 files. Persistent signing and encryption private keys are protected by authenticated encryption with separate derivation domains. GUI authentication precedes application construction; mailbox CLI flows unlock the DEK before database access. The reviewed password and DEK-wrapping derivation uses Scrypt N=32768, r=8, p=3, a 16-byte salt and a 32-byte output. Wrapped DEK format version is 0x03.
 
-The reviewed development environment included `sqlcipher3` 0.6.3, with SQLCipher `4.12.0 community` and SQLite `3.51.1` previously observed. Native extension inspection found no direct dynamic links to system `libsqlcipher` or `libcrypto`; this does **not** establish the complete set of statically incorporated libraries or their build properties. See `THIRD_PARTY_LICENSES.md` for dependency and licensing details.
+These controls do not establish universal encryption of all persistent data. Plaintext materialized attachments, exports, process memory, metadata, logs and backups require separate protection. Earlier selected database and attachment inspections are historical evidence, not exhaustive verification. A shared raw DEK across the three SQLCipher databases is a documented accepted limitation.
 
-Protect recovery material, passwords, private keys, local backups, and the host operating system. Security depends on their handling as well as on application code.
+## Identity continuity and updates
+
+Updates must preserve existing signing, encryption and Tor Onion Service identities. Changes to persistent cryptographic formats require a compatible migration path and identity-continuity verification. Updates must not silently delete, replace or regenerate identities. A specific one-time development compatibility exception was authorized for the Scrypt transition; it is not a general migration mechanism or permission to reset production data. Compatibility with older credential and wrapped-key formats must not be assumed. Preserve protected backups and verify the supported upgrade path before updating. A changed signing or encryption identity may conflict with existing peer pins even when the Onion address is unchanged. Do not silently replace pins to bypass verification failures.
 
 ## Reporting a vulnerability
 
@@ -84,7 +86,7 @@ Restrict filesystem permissions, protect the host and backups, inspect logging a
 
 ## Supported versions and security maintenance
 
-**`v0.1.2-alpha` is a confirmed Git tag, not a guaranteed security-maintenance branch.** No security-support period or fixed patch schedule has been established for it or for historical Alpha releases. Older commits, prereleases and development snapshots should not be assumed to receive security fixes. The exact tagged source commit and any separately published GitHub Release or distribution artifacts have not been independently verified in this documentation review. A version number, Git tag or passing tests alone does not create a security-support guarantee.
+Alpha v0.1.5 is the intended next experimental distribution. No guaranteed security-support period, maintenance branch or fixed patch schedule has been established. Historical releases and development snapshots should not be assumed to receive fixes. Users should consult the official repository for available releases, security information and documented upgrade compatibility. Native Linux is the deployment target; WSL is a development environment. Declared installer profiles do not establish complete native-platform qualification.
 
 ## Coordinated disclosure and security research
 
@@ -92,27 +94,54 @@ The maintainer intends to make reasonable efforts to acknowledge credible report
 
 Good-faith research is welcome when lawful and conducted without intentionally harming people, systems, or networks. Prefer testing against systems and Onion Services you control; avoid accessing third-party data or disrupting services.
 
-## v0.1.2-alpha security review and artifact-verification boundaries
+## Internal cybersecurity audit and regression evidence
 
-The internal audit addressed targeted reliability and security-sensitive behaviors, including socket and thread lifecycle cleanup, queue retry handling, SQLCipher transaction recovery, IMAP session authentication, loopback-only SMTP/IMAP listeners, SMTP incomplete-DATA handling, and SMTP input-size limits. The reviewed implementation enforces a **64 KiB SMTP line limit** and a **2 MiB SMTP message limit**; the attachment limit remains **1 MiB**. These limits are implementation controls, not guarantees against all resource-exhaustion attacks.
+The agreed primary audit scope comprises 88 controls across 12 areas: SMTP (5), IMAP (4), HTTP (7), authentication (7), cryptography (8), Tor and isolation (8), database and persistence (8), filesystem and attachments (9), configuration and permissions (8), logging and privacy (8), dependencies and supply chain (8), and lifecycle (8). All primary controls were consolidated within the agreed scope. Additional IMAP numeric-range review remains open (SEC-IMAP-05).
 
-The latest reported complete development test run passed **1,993 tests**. This is a historical test result for the reviewed code, **not** proof that the final release artifacts have been tested or independently audited.
+The historical audit records are `GarlicSMTP_Cybersecurity_Audit_01_v0.1.4-en.md` and `GarlicSMTP_Cybersecurity_Audit_02_v0.1.4-en.md`. The latter consolidates final dispositions and supersedes earlier findings where explicitly indicated. Historical records retain their original baseline identifiers.
 
-Before claiming release-artifact qualification or extending support claims, verify against the exact tagged source and any distributed artifacts:
+| Checkpoint | Passing tests |
+|---|---:|
+| Audit starting baseline | 2167 |
+| Audit closure, 9 December 2026 | 3160 |
+| License header migration verification | 3160 |
+| Release metadata reconciliation, 10 December 2026 | 3164 |
 
-- the exact tagged source commit, package metadata, artifact provenance, and security-support wording;
-- the current CLI `start`/DEK bootstrap behavior and any documented limitation;
-- DEK unlock paths, SQLCipher database behavior, GSAT v1 handling, and recovery paths;
-- Onion HTML page paths and other externally influenced configuration;
-- logging, temporary files, backups, permissions, and error paths;
-- exact packaged dependencies and any statically incorporated native components;
-- installation behavior on the claimed target profiles, to the extent tested;
-- the full test results and security-relevant known limitations for the exact tagged source or distributed artifacts.
+The four additional tests concern packaging and application metadata, not new security mitigations. The first post-header-migration regression recorded one GUI visibility failure; isolated, module and subsequent full regressions passed without corrective code changes. Its cause was not established. Test counts are not vulnerability counts, coverage percentages or independent assurance ratings.
 
-These are **verification items**, not assertions of known vulnerabilities or failed tests. Document any remaining limitations accurately rather than implying that internal testing constitutes an independent security audit.
+### Protocol resource controls
+
+| Resource | Reviewed limit |
+|---|---|
+| SMTP server concurrent connections | 32 |
+| SMTP server inactivity / session deadline | 30 s / 300 s |
+| SMTP line / message | 64 KiB / 2 MiB |
+| IMAP concurrent connections | 32 |
+| IMAP inactivity / session deadline | 30 s / 1800 s |
+| IMAP command line | 64 KiB including terminating LF |
+| IMAP APPEND literal budget | 2 MiB individual and cumulative per command |
+| HTTP concurrent connections | 32 |
+| HTTP inactivity / absolute limit | 30 s / 120 s |
+| HTTP request line / individual header / cumulative headers | 8 KiB / 8 KiB / 32 KiB |
+| Custom presence HTML / individual website file | 256 KiB / 2 MiB |
+| Outgoing SMTP reply | 256 lines / 512 KiB normalized UTF-8 excluding CRLF |
+| Outgoing Onion SMTP session deadline | 300 s after SOCKS connection establishment |
+| Default attachment policy | 1 MiB per message |
+
+The normal SMTP receiver path restricts recipients to the local address policy and accepts one recipient per transaction. HTTP publication is static and intentionally exposes authorized website content to visitors. Do not place confidential material in publication directories. Outgoing SMTP acceptance handling distinguishes successful final DATA acceptance from subsequent QUIT failure; it does not guarantee exactly-once delivery or recipient reading. Limits reduce specific resource-exhaustion risks but do not establish immunity to denial of service. The outgoing session deadline is not a global delivery deadline.
+
+## Residual risks and release verification
+
+**Audit status: COMPLETED WITH RESIDUAL FINDINGS. Release readiness: CONDITIONAL — PRE-RELEASE VALIDATION REQUIRED.**
+
+The audit distinguishes mitigated findings, accepted risks, documented conditions without remediation, deferred work, external dependency exposure and verification gaps. Completion does not imply that every finding was corrected or accepted.
+
+Priority outstanding conditions include distribution-specific Tor advisory and backport verification (SEC-DEP-01, preliminary HIGH), installation-tool supply-chain exposure (SEC-DEP-03, preliminary MEDIUM), dependency monitoring, IMAP numeric-range review, partially mitigated concurrent IMAP credential reset, deferred persistence and restart issues, and documented filesystem and identity lifecycle conditions. These priorities are historical internal classifications, not independently validated CVSS ratings. External dependency findings do not establish a demonstrated remotely exploitable GarlicSMTP vulnerability.
+
+Before release, reconcile the exact source, legal notices, package metadata and distributed contents; review the full diff and sensitive content/history; assess current dependency advisories and distribution backports; verify native components and artifact provenance; and repeat the final regression. Outstanding checks also include CLI start/DEK bootstrap behavior, recovery and upgrade compatibility, real Tor interruption and recovery, IPv6 and load testing, crash durability and persistent queue acknowledgments, filesystem permissions and ACLs, concurrent restart and shutdown, and native Ubuntu, Debian and Kali qualification. See the audit records and `THIRD_PARTY_LICENSES.md`. Independent review and penetration testing are recommended and have not been established by the internal audit.
 
 ## No security warranty
 
-Original GarlicSMTP code is provided subject to the warranty and liability provisions of the **PolyForm Noncommercial License 1.0.0**. Third-party components retain their own license terms.
+For the intended Alpha v0.1.5 distribution, original GarlicSMTP code is provided under GNU Affero General Public License version 3 only (`AGPL-3.0-only`), with applicable additional terms documented in `NOTICE`. See `LICENSE`, `COMMERCIAL-LICENSE.md` and `THIRD_PARTY_LICENSES.md`. Separate commercial agreements may provide alternative terms; historical releases retain their applicable licenses. Warranty and liability are governed by the applicable license or agreement and law.
 
 Nothing in this policy guarantees that GarlicSMTP is secure, anonymous, or suitable for any particular threat model.

@@ -1,56 +1,114 @@
 # GarlicSMTP
 
-**Release target:** `v0.1.2-alpha` (in preparation; not yet confirmed published)
-**Current package metadata:** `0.1.2a0` in `pyproject.toml` and `garlicsmtp/__init__.py` (aligned and verified; release artifacts not yet validated)
-**Status:** Experimental Alpha; no independent professional security audit or security warranty.
+**Privacy-oriented messaging over Tor Onion Services**
 
-GarlicSMTP is a privacy-oriented SMTP messaging application that communicates through Tor Onion Services. It includes a Linux desktop interface built with Tkinter, SMTP/IMAP components, and command-line mailbox operations.
+**Documentation target:** Alpha v0.1.5 · **Python package:** `0.1.5a0` · **Planned tag:** `v0.1.5-alpha` · **License:** AGPL-3.0-only · **Maturity:** Experimental Alpha
 
-> **Security warning:** GarlicSMTP has not undergone an independent professional security audit. Tor, encryption, and passing tests do not guarantee anonymity, confidentiality, integrity, or safety on a compromised device. Review [SECURITY.md](SECURITY.md) before using sensitive data.
+GarlicSMTP is an open-source messaging project designed for direct communication between Tor Onion Service peers. It combines SMTP and IMAP components, a Tkinter desktop interface, encrypted local message storage and a persistent outgoing delivery queue.
+
+The project explores an alternative to conventional centralized email infrastructure: peer addressing through Onion Services, application-level message encryption and authentication, and local control of messages and cryptographic identities. It is not a general-purpose Internet email gateway or a replacement for every conventional email workflow.
+
+This edition is prepared for the forthcoming Alpha v0.1.5 release. Publication of the tag, qualification of distribution artifacts and completion of the final release checks are not yet established.
+
+> **Security notice:** GarlicSMTP has completed an internal cybersecurity audit with residual findings. It has not undergone independent security certification. Tor connectivity, encryption and successful tests do not guarantee anonymity, complete network isolation or protection on a compromised endpoint. Read [SECURITY.md](SECURITY.md) before handling sensitive information. Do not rely on this experimental software as the sole means of safety-critical or high-assurance communication.
+
+## AI-assisted development — transparency statement
+
+Artificial intelligence tools have played a substantial role throughout the development of GarlicSMTP, including source code generation, test creation, technical and cybersecurity audits, and documentation. The project is the result of a human-directed, AI-assisted engineering process rather than autonomous software generation.
+
+The developer has supervised the generation and integration of code step by step throughout each working session, directing architectural decisions, reviewing proposed changes and evaluating test results. His technical competencies include software architecture, interface development, process design and general Python programming. In specialist areas, particularly cryptography and Tor service integration, AI assistance has extended beyond his ability to independently implement or fully understand every technical detail. Human supervision should therefore not be interpreted as independent expert validation of every component. Independent specialist review is encouraged.
+
+As of December 2026, the project has required approximately 300 hours of direct human work and continuous supervision of AI-assisted code generation, with working sessions averaging around two hours per day. This estimate reflects the developer's own working time, not autonomous AI processing time.
+
+Archives of the AI development conversations documenting the project's evolution are available on request, subject to appropriate confidentiality and security safeguards. These records are available in Italian only.
+
+## Project objectives
+
+- Explore decentralized, privacy-oriented messaging without requiring conventional public mail servers for the documented Onion-to-Onion delivery path.
+- Reduce reliance on conventional DNS resolution for peer addressing through Tor Onion Services.
+- Keep message storage, account credentials and cryptographic identity management under local application control.
+- Develop an inspectable implementation supported by incremental testing, documented security decisions and reproducible verification procedures.
+- Encourage independent technical review, interoperability research and contributions to privacy-preserving communications.
+
+A further research objective is to evaluate how far an individual developer can use AI tools to produce high-quality, readable and maintainable software while retaining a coherent understanding of the overall system and meaningful control over subsequent changes. The development process seeks to prevent unnecessary or redundant AI-generated code through incremental implementation, explicit architectural boundaries and human-directed review.
+
+In the developer's current assessment, the resulting architecture, source code, tests and documentation should enable an external developer who was not involved in the original design or implementation to understand, maintain and extend the project. This remains a working assessment to be evaluated through independent review and third-party contributions, rather than an independently demonstrated result.
+
+Tor still requires underlying network connectivity and access to its network. These objectives do not establish universal absence of metadata exposure, traffic correlation or DNS leaks.
 
 ## Features
 
-- Bidirectional SMTP messaging between Tor Onion Service peers; earlier integration testing exercised communication between a development machine and an Ubuntu virtual machine.
-- Message encryption using X25519 key discovery and pinning, HKDF, and ChaCha20-Poly1305, with Ed25519 signatures and verification.
-- Received and Sent mailboxes and a persistent delivery queue using SQLCipher with a password-unlocked 32-byte data-encryption key (DEK).
-- Encrypted local attachment content and metadata stored in authenticated GSAT v1 files.
-- Application authentication and offline password recovery using recovery material; no default GUI password.
-- Tkinter desktop interface for composing, receiving, and reading messages, including delivery retry support.
-- Configurable Onion Service presence page, including optional custom HTML file-path validation in GUI preferences. A custom page requires a nonempty path to a file; changes take effect after the relevant service or application is restarted.
+- Bidirectional SMTP messaging between GarlicSMTP Onion Service peers, with canonical `garlicsmtp@<onion-hostname>.onion` addressing.
+- Application-level end-to-end encryption using X25519 peer-key discovery and pinning, HKDF and ChaCha20-Poly1305, with Ed25519 signing and signature verification in the documented messaging paths.
+- Separate Received and Sent mailboxes and a persistent outgoing queue with retry scheduling.
+- SQLCipher-backed Received, Sent and Queue databases, unlocked with a 32-byte data-encryption key (DEK).
+- Authenticated encrypted attachment storage (GSAT v1); exported or materialized copies may be readable outside the protected store.
+- Authenticated encryption of persistent signing and encryption private keys, with separate derivation domains.
+- Mandatory GUI authentication and offline recovery-key support. Recovery material protects access to the existing DEK; it is not a backup of application data or the Onion identity.
+- Tkinter desktop interface for composing and viewing messages, monitoring services and Tor, and requesting retries of pending deliveries.
+- Local contacts with display names and canonical Onion addresses. A display name does not authenticate a peer.
+- Optional Onion HTTP presence page, custom HTML or static website mode. Published content is intentionally accessible to visitors; keep its serving directory separate from private data.
 
-These are descriptions of implemented functionality, not certification of security or universal deployment compatibility.
+**Sent is not a delivery receipt.** It records messages accepted for sending by the application. Remote SMTP acceptance is a separate event and does not prove recipient reading or exactly-once delivery. Retry pending makes queued messages eligible for another attempt; it does not itself prove transmission.
 
-## Verification status
+## Security engineering and verification
 
-The latest reported full development test run for the v0.1.2-alpha preparation passed **1,993 tests** (`python -m pytest -q`). The internal review covered SMTP and IMAP listener restrictions, SMTP message-size enforcement, socket and thread cleanup, queue retry behavior, authentication state, logging privacy, and related regression tests. These results do **not** constitute an independent security audit, a reproducible-build verification, or proof of a clean installation from the final release artifacts.
+Alpha v0.1.5 consolidates the internal cybersecurity audit of the preceding development baseline, including protocol resource limits, credential handling, cryptographic key validation, encrypted persistence, Tor integration and application lifecycle behavior.
 
-Earlier developer-to-Ubuntu-VM integration tests exercised bidirectional messaging and attachments. Earlier read-only checks of selected Received, Sent, and Queue databases found no plaintext SQLite headers, and selected attachment files exhibited the GSAT v1 format. These observations do not prove that every local file, temporary artifact, backup, key, or deployment configuration is protected.
+| Evidence | Result |
+| --- | --- |
+| Primary audit controls | 88/88 consolidated across 12 areas |
+| Full regression at audit closure (9 December 2026) | 3160 passed |
+| Latest reported development regression after metadata changes | 3164 passed |
+| Independent security certification | Not established |
+| Release readiness | Conditional — pre-release validation required |
 
-The inspected Python development environment included `sqlcipher3==0.6.3`, with SQLCipher `4.12.0 community` and SQLite `3.51.1` reported at runtime. Those observations are environment-specific, not guarantees about future distribution artifacts.
+**Audit status: COMPLETED WITH RESIDUAL FINDINGS.** Completion refers to the agreed audit scope, not the absence of vulnerabilities. Additional IMAP numeric-range review, dependency advisories and distribution backports, native platform qualification, real-network load and recovery tests, crash durability and independent assessment remain outstanding. See the security policy and historical audit reports for individual dispositions and limitations.
 
-## Supported environment and installation
+### Historical network experiments
 
-The installation manifest (`install/manifest.toml`) declares the following Linux profiles:
+The [integrated audit and operational verification report](docs/GarlicSMTP_Integrated_Audit_2026-11-05_T8.md) records experiments on WSL2 Ubuntu and an Ubuntu 24.04 VirtualBox VM:
 
-| Distribution | Declared version |
-|---|---|
+- **T0–T4:** bidirectional Onion SMTP communication succeeded in the recorded configurations, including conventional TCP/UDP port-53 DNS filtering and isolated Tor bootstrap scenarios.
+- **T8:** bidirectional Onion SMTP delivery succeeded while temporary `nftables` OUTPUT rules on both hosts restricted direct outbound traffic from non-Tor processes. SOCKS5 handshakes and Tor-mediated CONNECT operations were observed. The temporary rules were removed afterward.
+
+These experiments support operational feasibility under their recorded conditions. They do not prove universal Tor-only enforcement, zero leaks, anonymity or recovery from every Tor failure. Historical findings and experiments retain their original revision boundaries. Successful tests do not establish that the exact forthcoming tagged artifacts have been built or independently qualified.
+
+## Linux installation
+
+| Distribution | Declared installer profile |
+| --- | --- |
 | Ubuntu | 24.04 |
 | Kali Linux | 2026.1 |
 | Debian | 13 |
 
-These are **declared installer profiles**, not a claim that every configuration has undergone identical end-to-end release testing. Earlier Ubuntu 22.04 VM testing does not make it a declared profile. WSL is used for development; no native Windows desktop release is claimed.
+Ubuntu 24.04 Desktop is the reference for the guided installation. Declared profiles are not equivalent to completed native qualification of Alpha v0.1.5. WSL2 Ubuntu is a development environment, not a native Windows deployment target. Native Windows, macOS and other Linux distributions are not claimed as validated targets.
 
-For a new checkout:
+Read the [Quicklaunch guide](docs/quicklaunch.md) and [Installation Architecture](docs/installation-architecture.md) first. The following commands are intended for a **new installation after publication of the planned tag**:
 
 ```bash
-git clone https://github.com/giulsign/GarlicSMTP.git
+git clone --branch v0.1.5-alpha --single-branch https://github.com/giulsign/GarlicSMTP.git
 cd GarlicSMTP
 ./install.sh
 ```
 
-**Do not run `sudo ./install.sh`.** The installer may request elevated privileges for specific system prerequisites. Review the installer and [docs/quicklaunch.md](docs/quicklaunch.md) and [docs/installation-architecture.md](docs/installation-architecture.md) before installation. A clean installation of the exact final v0.1.2-alpha release artifacts has not yet been established by the verification reported here. Never delete application data, recovery material, or Onion Service identity keys as a generic troubleshooting step.
+If the tag is unavailable, stop rather than substituting an unspecified branch. Run the installer as an ordinary user, not with `sudo ./install.sh`. It may request authorization for system prerequisites. Do not use `sudo pip` or install Python dependencies globally. Tor is a system prerequisite.
 
-For an already configured WSL development environment:
+After installation, use the desktop launcher or:
+
+```bash
+~/.local/share/garlicsmtp/venv/bin/garlicsmtp-gui
+```
+
+Follow first-run account setup and keep the offline recovery key securely off the device. The IMAP service password is separate from the GUI password. If Tor-cookie group membership changes, a full graphical logout and login may be necessary.
+
+### Existing installations
+
+Do not treat the fresh-install instructions as an upgrade procedure. Earlier key protection and Scrypt format changes introduced explicitly scoped compatibility exceptions during development. A general legacy migration or backup/restore procedure has not been qualified. Preserve existing signing, encryption and Tor identities, credentials, recovery material and application data. Never delete or regenerate them as a generic troubleshooting step. Uninstallation can irreversibly remove persistent state.
+
+### Development startup
+
+For an existing WSL checkout with its virtual environment already configured:
 
 ```bash
 cd /mnt/c/garlicsmtp
@@ -58,41 +116,63 @@ source .venv/bin/activate
 python -m garlicsmtp.gui
 ```
 
-This is a development workflow, not a general installation recipe. The historically documented CLI `start` behavior when no DEK is available remains a release-verification item; do not assume that it has been resolved or that database encryption can be bypassed.
+The development and installed entry points have different configuration contexts but may share persistent runtime paths. Verify resolved paths before testing; do not use real user data for destructive experiments.
 
-## SMTP limits
+## Runtime and data protection
 
-The current audited implementation enforces a **64 KiB maximum SMTP line length** and a **2 MiB (2,097,152-byte) maximum SMTP message size**. The attachment-size limit remains **1 MiB (1,048,576 bytes)**. These are separate limits; a message containing attachments must still satisfy the total message-size limit.
+GarlicSMTP requires Python 3.12 or newer and Tkinter. Declared Python runtime dependencies are `dnspython>=2.8,<3`, `cryptography>=46,<47` and `sqlcipher3==0.6.3`. The installer also manages system prerequisites, including Tor, Python virtual environments and Tkinter. PySide6 is not a declared runtime dependency.
 
-## Runtime dependencies
+The documented persistent installation root is `~/.local/share/garlicsmtp/`. The implementation's `ApplicationPaths.for_user()` is the reference for resolved application paths. The documented Tor control authentication mechanism is SAFECOOKIE, and application runtime is intended to be rootless.
 
-The declared Python runtime dependencies in `pyproject.toml` and `requirements.txt` are:
+Password hashing and DEK wrapping use Scrypt with N=32768, r=8, p=3, a 16-byte salt and a 32-byte derived output. The wrapped DEK format version is `0x03`. These parameters are implementation details, not a guarantee of resistance to every attack.
 
-| Package | Requirement |
-|---|---|
-| dnspython | `>=2.8,<3` |
-| cryptography | `>=46,<47` |
-| sqlcipher3 | `==0.6.3` |
+| Documented limit | Value |
+| --- | --- |
+| SMTP input line | 64 KiB |
+| Total SMTP message | 2 MiB |
+| Default application attachment policy | 1 MiB per message |
+| Outgoing SMTP reply | 256 lines / 512 KiB normalized reply content |
+| Outgoing SMTP session deadline | 300 seconds after SOCKS connection |
+| Custom Onion HTML page | 256 KiB |
+| Static website response file | 2 MiB |
 
-The Linux installer profiles require Tor, `python3-venv`, and `python3-tk` as system prerequisites. The desktop GUI uses **Tkinter**, not PySide6. A package installed in a developer's virtual environment is not necessarily a distributed dependency. Transitive Python packages and native libraries have their own license obligations; see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+Message and attachment limits are separate. Remote peers may apply additional restrictions. Encryption at rest does not imply comprehensive protection of exports, backups, logs, metadata, process memory, historical plaintext material or a compromised operating system. See [SECURITY.md](SECURITY.md) for the scope of controls and residual risks.
 
-## Release and versioning
+## Documentation
 
-**`v0.1.2-alpha` is the intended next release, not a claim that its Git tag, final commit, distribution archives, or GitHub release already exist.** At the time of this documentation review, `pyproject.toml` still declares `0.1.1a0`, the installed editable package reports `0.1.0a0`, and existing `dist/` archives are named for `0.1.0a0`. These are development-state discrepancies to resolve during release consolidation, not valid v0.1.2-alpha artifacts.
+- [Quicklaunch](docs/quicklaunch.md) — installation and first start.
+- [Installation Architecture](docs/installation-architecture.md) — installation design, persistence and operational boundaries.
+- [Security policy](SECURITY.md) — security model, limitations and responsible disclosure.
+- [Changelog](CHANGELOG.md) — release history and development checkpoints.
+- [Integrated audit and T8 report](docs/GarlicSMTP_Integrated_Audit_2026-11-05_T8.md) — historical experimental evidence.
+- [Contributing](CONTRIBUTING.md) and [Contributor License Agreement](CLA.md) — development and contribution requirements.
 
-Before publishing, align package metadata, build and inspect new artifacts, verify license notices and security-relevant documentation, rerun appropriate tests, and confirm the actual release commit and tag. Historical release tags and commits must not be represented as the new release baseline.
+The release documentation set is intended to include `GarlicSMTP-Handbook.-v0.1.5-en.txt` and `GarlicSMTP-development-book-16-v0.1.5-en.md`. Their final repository locations and links will be reconciled before publication. Earlier Handbooks, Development Books and Cybersecurity Audit 01 and 02 remain historical records under their original version boundaries; consult the current documentation for superseding guidance.
 
-## Security and vulnerability reports
+## Development and research outlook
 
-See [SECURITY.md](SECURITY.md) for the security policy, known limits, and coordinated-disclosure guidance. Report suspected vulnerabilities privately to **giulisign@gmail.com**. Do not attach passwords, DEKs, recovery secrets, Onion Service private keys, Tor authentication cookies, mailbox contents, or live databases to reports.
+The project welcomes independent review, reproducible test reports, native Linux qualification, security research and contributions. Development follows incremental test-driven changes, explicit security invariants and documented evidence. As described in the AI-assisted development transparency statement above, AI is an integral part of the development methodology. Contributions remain subject to human review, provenance and rights requirements described in CONTRIBUTING.md and CLA.md.
 
-## Contributing
+GarlicSMTP is currently implemented in Python, which provides a flexible platform for rapid prototyping, functional validation, security testing and incremental development. Depending on the project's future maturity, adoption, available resources and technical requirements, a subsequent implementation of the core components in Rust, or another suitable systems programming language, may be considered. Python is expected to remain a reference and rapid-prototyping environment for evaluating future architectural and functional developments. This prospective evolution does not constitute an approved implementation schedule, a committed migration plan or an ongoing rewrite. Any future transition will require a dedicated technical assessment, explicit approval and independent validation of functional and security requirements.
 
-Contributions and independent review are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the actual [CLA.md](CLA.md) before submitting a code contribution. Security-sensitive findings should follow the private reporting process in [SECURITY.md](SECURITY.md).
+## Security reports and contributions
+
+Report suspected vulnerabilities privately using the process in [SECURITY.md](SECURITY.md). Do not publish passwords, DEKs, recovery secrets, Onion private keys, Tor cookies, mailbox contents or live databases. For ordinary reproducible issues, include the OS version, selected Git revision, expected and observed behavior, and redacted diagnostics.
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CLA.md](CLA.md) before submitting code contributions. Independent testing and constructive technical feedback are welcome.
 
 ## Licensing
 
-GarlicSMTP is **source-available, not OSI-approved open source**. Original project code is available under the **PolyForm Noncommercial License 1.0.0**. Uses outside the permissions of that license, including certain commercial uses, require a separate written license. Third-party components retain their own licenses. See [LICENSE](LICENSE), [NOTICE](NOTICE), [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md), [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [CLA.md](CLA.md).
+Beginning with the intended Alpha v0.1.5 distribution, original GarlicSMTP project code is licensed under the GNU Affero General Public License, version 3 only (**AGPL-3.0-only**), with applicable additional terms documented in NOTICE. Commercial and noncommercial use are permitted under the public license, subject to its terms. No royalty is due merely because use is commercial.
+
+Alternative commercial licensing may be available by separate written agreement for rights controlled by the licensor. Third-party components retain their respective licenses. Earlier releases remain subject to the licenses under which they were distributed.
+
+### Modified versions and remote network interaction
+
+Under Section 13 of the AGPL, operators of modified versions that support remote network interaction must prominently offer all users interacting remotely with those versions an opportunity to obtain their Corresponding Source, at no charge, through a network server using standard or customary means.
+
+The mechanism used to fulfil this obligation should account for the interfaces through which users interact with the modified software, while preserving user privacy and avoiding disclosure of private messages, credentials, cryptographic keys or other confidential runtime data.
+
+See [LICENSE](LICENSE), [NOTICE](NOTICE), [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 Copyright © 2026 Giuliano Signorelli — GarlicSMTP Project.
-Commercial licensing inquiries: **giulisign@gmail.com**.

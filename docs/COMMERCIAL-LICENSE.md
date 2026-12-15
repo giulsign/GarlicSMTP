@@ -1,60 +1,73 @@
-# GarlicSMTP Commercial Licensing
+# GarlicSMTP — Dual Licensing and Alternative Commercial Licensing
 
-Copyright © 2026 Giuliano Signorelli
+Copyright © 2026 Giuliano Signorelli  
 GarlicSMTP Project
 
-**Document status:** Commercial licensing information for the planned GarlicSMTP `v0.1.2-alpha` release. The Python package and application version declarations are aligned to `0.1.2a0`; release packaging and publication remain subject to verification. This document is informational and does not itself grant a license or announce a published release.
+**Release:** Alpha v0.1.5 (package version `0.1.5a0`)  
+**Document status:** Release licensing policy, 11 December 2026. This document does not establish that the release or its distribution artifacts have been published.
 
-## 1. Default license
+## 1. Public open-source license
 
-The original GarlicSMTP software is made available under the **PolyForm Noncommercial License 1.0.0**, subject to the terms of the `LICENSE` file. That license permits only the uses it expressly authorizes; it does not provide a general grant for commercial use.
+Beginning with Alpha v0.1.5, the public licensing model for original GarlicSMTP software is the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`), together with applicable additional terms under section 7 identified in `NOTICE` and referenced in the relevant source files.
 
-Consult the actual license terms when determining whether a proposed use is permitted. This page is not a substitute for `LICENSE` and does not independently redefine “noncommercial” or the scope of permitted use.
+The authoritative license text is contained in `LICENSE`. Earlier releases remain subject to the licenses under which their respective copies were made available.
 
-## 2. Separate commercial licensing
+The AGPL permits commercial as well as noncommercial use, modification and distribution, subject to its applicable conditions. Commercial activity alone does not require an alternative license. No mandatory license fee or royalty is imposed for exercising rights granted under the AGPL. Charging for copies, support or other services is permitted in accordance with the AGPL.
 
-Individuals and organizations wishing to use GarlicSMTP in ways not permitted by the PolyForm Noncommercial License 1.0.0 must obtain appropriate permission under a **separate written agreement** with the relevant copyright holder or other authorized rights holder.
+When applicable, distribution of covered works must comply with the corresponding source and licensing requirements of the AGPL. Under section 13, a modified version supporting remote network interaction must prominently offer its remote users access to its Corresponding Source at no charge, as specified by that section.
 
-Depending on the proposed agreement, commercial licensing requests may concern:
+## 2. Alternative commercial licensing
 
-- integration into commercial products or services;
-- commercial distribution or resale;
-- commercial hosting or managed services;
-- internal organizational use that falls outside the permissions of the default license;
-- development or distribution of commercial derivative products;
-- other activities requiring additional permission from the rights holder.
+GarlicSMTP adopts a dual-licensing model intended to support continued open-source development, independent technical review and sustainable maintenance. An alternative commercial license may be negotiated with the relevant authorized rights holder for uses requiring permissions beyond those available under the public license.
 
-These are examples of activities for which separate permission **may** be needed, not a determination that every such activity is necessarily prohibited by the default license. Each request is assessed against the applicable license and the proposed terms.
+Examples of potential requests include:
 
-**No commercial rights are granted by this document, by sending an inquiry, or by receiving a response to an inquiry.** Any additional rights must be expressly granted in a separate written agreement by a party authorized to grant them. No pricing, service level, availability, or acceptance of a licensing request is promised here.
+- incorporation of covered GarlicSMTP code into proprietary products under alternative licensing terms;
+- distribution of covered derivative software under terms not permitted by the AGPL;
+- deployment of modified network services where the operator seeks alternative terms concerning disclosure of Corresponding Source;
+- other integration or distribution arrangements requiring additional copyright permissions.
+
+These examples do not imply that every proprietary integration, commercial service or internal organizational use requires a separate license. The applicable obligations depend on the actual technical and legal circumstances. Separate and independent works are not automatically subject to the AGPL merely because they are distributed alongside GarlicSMTP or communicate with it.
+
+An alternative commercial license may be granted only by a separate written agreement with a party legally authorized to grant the relevant rights. Its scope may specify covered versions, permitted uses, distribution rights, modification rights, attribution, duration, fees or royalties, and other mutually agreed conditions. Support, maintenance, warranties or indemnities are included only if expressly agreed.
+
+No commercial license, additional permission, price, service commitment or binding offer is granted by this document or by submitting a licensing inquiry. No fixed pricing or royalty schedule is established here.
+
+A separate agreement does not revoke or restrict rights independently obtained under the AGPL. The public open-source distribution remains available under its applicable license.
 
 ## 3. Commercial licensing contact
 
-**Copyright holder:** Giuliano Signorelli
-**Project:** GarlicSMTP Project
-**Email:** giulisign@gmail.com
+**Project copyright holder and maintainer:** Giuliano Signorelli  
+**Project:** GarlicSMTP Project  
+**Email:** giulisign@gmail.com  
 **Repository:** https://github.com/giulsign/GarlicSMTP
 
-For an initial request, describe the intended use, deployment or distribution model, and the scope of the permissions sought. Do not send passwords, Onion Service private keys, recovery material, or other secrets.
+An initial inquiry should describe the intended use, relevant software version, integration or deployment model, distribution arrangements and additional permissions sought. Do not send passwords, Onion Service private keys, recovery material, confidential message contents or other secrets.
 
 ## 4. Third-party software
 
-A separate GarlicSMTP commercial license can cover only rights that its grantor is legally entitled to license. It does **not** relicense third-party software or override third-party notices and conditions.
+An alternative license for GarlicSMTP covers only material and rights that its grantor is legally entitled to license. It does not relicense third-party software or waive upstream license conditions, copyright notices or attribution requirements.
 
-GarlicSMTP declares `dnspython`, `cryptography`, and `sqlcipher3` as Python runtime dependencies. Its documented Linux installation profile also requires system components including Tor and Tkinter/Tcl/Tk. The applicable licenses and redistribution duties depend on the actual components and artifacts delivered. See `THIRD_PARTY_LICENSES.md` and the license notices shipped with the relevant components.
+GarlicSMTP declares `dnspython`, `cryptography` and `sqlcipher3` as direct Python runtime dependencies. Its Linux installation profiles require Tor, Python virtual-environment support and Tkinter. Applicable third-party obligations depend on the components and artifacts actually delivered, including any incorporated native libraries.
 
-A commercial agreement for GarlicSMTP must not be interpreted as providing commercial support, warranties, indemnities, or additional rights in those components unless the agreement expressly and lawfully provides them.
+See `THIRD_PARTY_LICENSES.md` and the authoritative notices accompanying the relevant components. An alternative agreement does not independently grant rights, warranties, support or indemnities in third-party components.
 
-## 5. Contributions and rights
+## 5. Contributions and licensing authority
 
-The project's contribution process is described in `CONTRIBUTING.md` and `CLA.md`. A commercial license may cover contributions only to the extent the relevant rights have been validly obtained or licensed to the commercial licensor. This document does not alter contributor ownership or CLA terms.
+The contribution process is described in `CONTRIBUTING.md` and `CLA.md`. Alternative licensing of contributions is possible only to the extent that the necessary rights have been validly obtained from the relevant rights holders. This document does not transfer contributor ownership, amend an existing CLA or establish that all rights have already been cleared.
 
-## 6. Names and trademarks
+The project must preserve applicable third-party notices and verify the provenance and licensing authority of material included in an alternatively licensed distribution.
 
-Unless expressly agreed otherwise in writing, a commercial software license does not grant permission to use the GarlicSMTP name, logos, trademarks, service marks, or other project branding beyond rights otherwise available under applicable law.
+## 6. Attribution, names and branding
+
+The public licensing route is subject to the applicable attribution and origin-identification terms set out in `NOTICE` under section 7 of the AGPL. Alternative commercial agreements shall expressly address preservation of reasonable copyright and author attribution, identification of modified material and avoidance of misleading claims of origin.
+
+Unless expressly agreed otherwise, an alternative copyright license does not grant rights to project names, logos, trademarks or service marks beyond those available under applicable law. No registration of a trademark is asserted by this document.
 
 ## 7. Document scope and precedence
 
-This page is a description of the commercial licensing process, **not** a license grant, quotation, binding offer, or legal compliance certification. The applicable `LICENSE` governs use under the default license; a separately executed written agreement governs any additional rights it expressly grants, subject to its terms. Third-party license terms remain independently applicable.
+This document describes the dual-licensing policy and the process for requesting an alternative license. It is not a license grant, binding offer, legal opinion or compliance certification.
 
-For security reporting, consult `SECURITY.md` rather than sending sensitive vulnerability details through a public licensing discussion.
+For the public licensing route, `LICENSE` and applicable section 7 terms govern. For the alternative route, the separately executed agreement governs the rights it expressly grants. Third-party terms remain independently applicable. Neither this document nor an alternative agreement imposes additional restrictions on recipients exercising rights independently granted under the AGPL.
+
+GarlicSMTP is an Alpha-stage project. No security certification, production-readiness guarantee or service-level commitment is made by this document. For security reporting, consult `SECURITY.md`.
