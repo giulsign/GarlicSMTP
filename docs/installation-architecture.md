@@ -137,6 +137,24 @@ Never test migration or destructive repair on real user databases or Onion ident
 - **S6 — End-to-end security verification:** Validate real receive, close, encrypted database copy, restart, offline recovery and preserved identities.
 - **S7 — Packaging:** Validate SQLCipher dependency/build/installation on Ubuntu 24.04, including clean install and upgrade.
 
+### S8–S9 — additional continuity and hardening requirements
+
+- **S8 — Identity continuity across updates:** Starting with the Alpha baseline that introduces authenticated encryption of persistent signing and encryption private keys, every subsequent software update must preserve the existing signing identity, encryption identity and Tor Onion Service identity. Future changes to persistent cryptographic formats must provide a compatible migration path and verify identity continuity before release. An update must not silently delete, replace or regenerate existing identities.
+
+- **S9 — Functional preservation during security hardening:** Security hardening must preserve the intended application behavior, including account authentication, password management, recovery-key management and account recovery. Any necessary change to intended functional behavior must be explicitly justified, reviewed and approved by the project maintainer before implementation.
+
+### One-time compatibility exception — 2 December 2026
+
+The project maintainer has authorized a fresh installation for the transition from legacy raw signing and encryption private-key files to the new authenticated encrypted format.
+
+This exception is limited to this specific transition. It does not authorize automatic deletion of existing installations, identities or user data.
+
+The new encrypted identity format establishes the compatibility baseline for subsequent Alpha updates. Future updates must comply with S4 and S8.
+
+The existing password and recovery-key workflows remain unchanged. Account recovery must preserve the original DEK and the corresponding cryptographic identities.
+
+Development regression reported on 2 December 2026: 3,026 tests passed, including identity persistence across application reconstruction and account recovery. This result does not establish a validated cross-version upgrade procedure, clean-install qualification or independent security certification.
+
 ## 9. Document control
 
 Historical source documents are retained unchanged. This revision incorporates the supplied `pyproject.toml`, `requirements.txt`, and `install/manifest.toml`, the reported 1,993-test internal audit, and targeted read-only searches of `garlicsmtp/` and `install/` for persistent paths, desktop launcher, Tor group, and uninstaller confirmation. These searches are not a complete code review or execution of the installer/uninstaller. Before promotion, verify the resolved paths, exact uninstall targets, current CLI bootstrap behavior, version metadata, native dependency notices, and final release artifacts. No new VM installation or migration test was performed for this document.

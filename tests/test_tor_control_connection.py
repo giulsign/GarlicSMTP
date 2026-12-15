@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import socket
 
@@ -185,6 +187,59 @@ def test_tor_control_accepts_loopback_hosts(
 
     assert connection.host == host
 
+@pytest.mark.parametrize(
+    "port",
+    [
+        0,
+        -1,
+        65536,
+        100000,
+    ],
+)
+def test_tor_control_rejects_invalid_port_values(
+    port,
+):
+    with pytest.raises(ValueError):
+        TorControlConnection(
+            port=port,
+        )
+
+
+@pytest.mark.parametrize(
+    "port",
+    [
+        True,
+        False,
+        "9051",
+        9051.0,
+        None,
+    ],
+)
+def test_tor_control_rejects_invalid_port_types(
+    port,
+):
+    with pytest.raises(TypeError):
+        TorControlConnection(
+            port=port,
+        )
+
+
+@pytest.mark.parametrize(
+    "port",
+    [
+        1,
+        9051,
+        65535,
+    ],
+)
+def test_tor_control_accepts_valid_ports(
+    port,
+):
+    connection = TorControlConnection(
+        port=port,
+    )
+
+    assert connection.port == port
 
 @pytest.mark.parametrize(
     "command",
@@ -308,3 +363,58 @@ def test_tor_control_connection_limits_line_length():
         connection.receive_line()
 
     assert connection.connected is False
+
+
+@pytest.mark.parametrize(
+    "chunks",
+    [
+        [b"12345\r\n"],
+        [b"1234", b"5\r\n"],
+        [b"1234", b"5\r", b"\n"],
+    ],
+)
+def test_tor_control_rejects_oversized_terminated_line(
+    chunks,
+):
+    fake_socket = FakeSocket(chunks=chunks)
+
+    connection = TorControlConnection(
+        max_line_bytes=4,
+        socket_factory=lambda address, timeout: fake_socket,
+    )
+
+    connection.connect()
+
+    with pytest.raises(TorControlProtocolError):
+        connection.receive_line()
+
+    assert connection.connected is False
+    assert fake_socket.closed is True
+
+
+@pytest.mark.parametrize(
+    "chunks",
+    [
+        [b"1234\r\n"],
+        [b"1234", b"\r\n"],
+        [b"1234\r", b"\n"],
+        [b"1234", b"\r", b"\n"],
+    ],
+)
+def test_tor_control_accepts_exact_line_limit(
+    chunks,
+):
+    fake_socket = FakeSocket(chunks=chunks)
+
+    connection = TorControlConnection(
+        max_line_bytes=4,
+        socket_factory=lambda address, timeout: fake_socket,
+    )
+
+    connection.connect()
+
+    assert connection.receive_line() == "1234"
+    assert connection.connected is True
+    assert fake_socket.closed is False
+
+    connection.close()

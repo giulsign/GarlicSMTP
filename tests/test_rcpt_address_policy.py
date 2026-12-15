@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -131,17 +133,28 @@ def test_smtp_server_passes_address_policy_to_protocol():
         address_policy=policy,
     )
 
+    class FakeClient:
+        def __init__(self):
+            self.timeout = None
+
+        def settimeout(self, value):
+            self.timeout = value
+
+    client = FakeClient()
+
     with patch(
         "garlicsmtp.smtp.server.SMTPConnection"
     ) as connection_class, patch(
         "garlicsmtp.smtp.server.SMTPProtocol"
     ) as protocol_class:
         server.handle_connection(
-            client=object(),
+            client=client,
             address=("127.0.0.1", 12345),
         )
 
     connection_class.assert_called_once()
+
+    assert client.timeout == 30.0
 
     assert (
         protocol_class.call_args.kwargs["address_policy"]

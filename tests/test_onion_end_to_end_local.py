@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import socket
 import threading
@@ -450,7 +452,8 @@ def test_two_application_nodes_verify_trusted_e2ee_message(
         # Bob trusts the actual persistent Ed25519
         # signing identity used by Alice's builder.
         alice_signing_identity = SigningIdentity(
-            alice_paths.root_dir / "signing.key"
+            alice_paths.root_dir / "signing.key",
+            dek=node_deks["alice"],
         )
 
         bob.smtp_server.verifier.trust_store.trust(

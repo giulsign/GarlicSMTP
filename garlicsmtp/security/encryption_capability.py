@@ -1,13 +1,16 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from dataclasses import dataclass
 import base64
 import binascii
 
 from cryptography.hazmat.primitives.asymmetric.x25519 import (
+    X25519PrivateKey,
     X25519PublicKey,
 )
 
@@ -105,6 +108,15 @@ class EncryptionCapability:
         public_key = X25519PublicKey.from_public_bytes(
             public_key_bytes
         )
+
+        try:
+            X25519PrivateKey.generate().exchange(
+                public_key
+            )
+        except ValueError as exc:
+            raise ValueError(
+                "invalid encryption key"
+            ) from exc
 
         return cls(
             public_key=public_key

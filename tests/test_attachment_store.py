@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import pytest
 
@@ -486,3 +488,191 @@ def test_attachment_store_rejects_duplicate_filenames_when_materializing(
     )
 
     assert outside_file.read_bytes() == b"original content"""
+
+
+def test_attachment_store_uses_fresh_nonce_after_reopening(
+    tmp_path,
+    dek,
+):
+    path = tmp_path / "attachments"
+    message_id = "message-nonce-test"
+    filename = "private.txt"
+    declared_mime = "text/plain"
+    content = b"IDENTICAL-PRIVATE-ATTACHMENT"
+
+    store = AttachmentStore(
+        path,
+        dek=dek,
+    )
+
+    store.save(
+        message_id=message_id,
+        filename=filename,
+        declared_mime=declared_mime,
+        content=content,
+    )
+
+    message_path = path / message_id
+    first_files = set(message_path.glob("*.gsat"))
+
+    assert len(first_files) == 1
+
+    first_path = next(iter(first_files))
+    first_encrypted = first_path.read_bytes()
+
+    reopened = AttachmentStore(
+        path,
+        dek=dek,
+    )
+
+    reopened.save(
+        message_id=message_id,
+        filename=filename,
+        declared_mime=declared_mime,
+        content=content,
+    )
+
+    all_files = set(message_path.glob("*.gsat"))
+
+    assert len(all_files) == 2
+    assert first_path in all_files
+
+    second_path = next(iter(all_files - first_files))
+    second_encrypted = second_path.read_bytes()
+
+    assert first_encrypted[:5] == b"GSAT\x01"
+    assert second_encrypted[:5] == b"GSAT\x01"
+
+    first_nonce = first_encrypted[5:17]
+    second_nonce = second_encrypted[5:17]
+
+    assert len(first_nonce) == 12
+    assert len(second_nonce) == 12
+    assert first_nonce != second_nonce
+
+    assert first_path.read_bytes() == first_encrypted
+
+    restored = AttachmentStore(
+        path,
+        dek=dek,
+    ).list_for_message(message_id)
+
+    assert len(restored) == 2
+
+    for attachment in restored:
+        assert attachment.filename == filename
+        assert attachment.declared_mime == declared_mime
+        assert attachment.content == content
+
+
+@pytest.mark.parametrize(
+    "foreign_domain",
+    [
+        b"GarlicSMTP encryption identity v1",
+        b"GarlicSMTP signing identity v1",
+    ],
+    ids=[
+        "encryption-identity",
+        "signing-identity",
+    ],
+)
+def test_attachment_store_rejects_foreign_domain_key(
+    tmp_path,
+    dek,
+    foreign_domain,
+):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.ciphers.aead import (
+        ChaCha20Poly1305,
+    )
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+    path = tmp_path / "attachments"
+    message_id = "message-domain-test"
+    content = b"PRIVATE-DOMAIN-SEPARATION"
+
+    store = AttachmentStore(
+        path,
+        dek=dek,
+    )
+
+    store.save(
+        message_id=message_id,
+        filename="private.txt",
+        declared_mime="text/plain",
+        content=content,
+    )
+
+    files = list(
+        (path / message_id).glob("*.gsat")
+    )
+
+    assert len(files) == 1
+
+    encrypted_path = files[0]
+    persisted = encrypted_path.read_bytes()
+
+    header = persisted[:5]
+    nonce = persisted[5:17]
+    ciphertext = persisted[17:]
+
+    assert header == b"GSAT\x01"
+    assert len(nonce) == 12
+
+    message_bytes = message_id.encode("utf-8")
+    attachment_bytes = encrypted_path.stem.encode("utf-8")
+
+    aad = (
+        header
+        + len(message_bytes).to_bytes(4, "big")
+        + message_bytes
+        + len(attachment_bytes).to_bytes(4, "big")
+        + attachment_bytes
+    )
+
+    attachment_key = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=None,
+        info=b"GarlicSMTP attachment storage v1",
+    ).derive(dek)
+
+    foreign_key = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=None,
+        info=foreign_domain,
+    ).derive(dek)
+
+    assert attachment_key != foreign_key
+
+    payload = ChaCha20Poly1305(
+        attachment_key
+    ).decrypt(
+        nonce,
+        ciphertext,
+        aad,
+    )
+
+    assert payload.endswith(content)
+
+    with pytest.raises(InvalidTag):
+        ChaCha20Poly1305(
+            foreign_key
+        ).decrypt(
+            nonce,
+            ciphertext,
+            aad,
+        )
+
+    assert encrypted_path.read_bytes() == persisted
+
+    restored = AttachmentStore(
+        path,
+        dek=dek,
+    ).list_for_message(message_id)
+
+    assert len(restored) == 1
+    assert restored[0].filename == "private.txt"
+    assert restored[0].declared_mime == "text/plain"
+    assert restored[0].content == content

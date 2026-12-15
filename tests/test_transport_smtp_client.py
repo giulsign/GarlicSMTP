@@ -1,8 +1,13 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
+import pytest
+
+from garlicsmtp.transport.smtp.exceptions import SMTPClientError
 from garlicsmtp.transport.smtp.client import SMTPClient
 from garlicsmtp.transport.smtp.reply import SMTPServerReply
 
@@ -203,3 +208,87 @@ def test_smtp_client_does_not_repeat_handshake_after_discovery(
         ),
         ("quit",),
     ]
+
+
+@pytest.mark.parametrize(
+    "quit_error",
+    [
+        SMTPClientError("QUIT failed (500)"),
+        ConnectionResetError("Connection reset"),
+        TimeoutError("SMTP session deadline exceeded"),
+    ],
+)
+def test_smtp_client_preserves_accepted_delivery_on_quit_failure(
+    message,
+    quit_error,
+):
+    class FailingQuitProtocol(FakeProtocol):
+
+        def data(self, content):
+            super().data(content)
+
+            return SMTPServerReply(
+                250,
+                "Message accepted",
+            )
+
+        def quit(self):
+            super().quit()
+
+            raise quit_error
+
+    client = SMTPClient.__new__(
+        SMTPClient
+    )
+
+    client.protocol = FailingQuitProtocol()
+
+    assert client.deliver(message) is True
+
+    assert client.protocol.calls[-2:] == [
+        (
+            "data",
+            SMTPClient.serialize_message(message),
+        ),
+        ("quit",),
+    ]
+
+    assert client._session_prepared is False
+
+
+@pytest.mark.parametrize(
+    "data_error",
+    [
+        SMTPClientError("DATA body failed (550)"),
+        ConnectionResetError("Connection reset"),
+        TimeoutError("SMTP session deadline exceeded"),
+    ],
+)
+def test_smtp_client_propagates_data_failure(
+    message,
+    data_error,
+):
+    class FailingDataProtocol(FakeProtocol):
+
+        def data(self, content):
+            super().data(content)
+
+            raise data_error
+
+    client = SMTPClient.__new__(
+        SMTPClient
+    )
+
+    client.protocol = FailingDataProtocol()
+
+    with pytest.raises(type(data_error)) as exc_info:
+        client.deliver(message)
+
+    assert exc_info.value is data_error
+
+    assert client.protocol.calls[-1] == (
+        "data",
+        SMTPClient.serialize_message(message),
+    )
+
+    assert ("quit",) not in client.protocol.calls

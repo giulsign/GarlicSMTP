@@ -2,6 +2,33 @@
 
 This changelog distinguishes historical validation from work preparing the next Alpha release. Entries describe documented changes and checks, not an independent security audit.
 
+## Unreleased — Development security hardening
+
+### Cryptographic identity protection — 2 December 2026
+
+- Protected persistent X25519 encryption and Ed25519 signing private keys using ChaCha20-Poly1305 authenticated encryption and separate HKDF-SHA256-derived keys from the existing 32-byte DEK.
+- Introduced a versioned 61-byte encrypted identity format, replacing the previous 32-byte raw private-key format.
+- Strengthened private-key file validation, filesystem permissions, atomic replacement and temporary-file resource handling.
+- Verified rejection of invalid, corrupted and incorrectly encrypted identity files without silently replacing existing keys.
+- Verified identity continuity across application reconstruction and account recovery, without changing the existing password or recovery-key workflows.
+- Recorded permanent identity-continuity and functional-preservation requirements in `docs/installation-architecture.md` (S8 and S9).
+
+### Compatibility notice
+
+The transition from legacy raw private-key files to the encrypted identity format may require a fresh installation. No automatic legacy identity migration is provided.
+
+This is a one-time compatibility exception authorized by the project maintainer. It does not authorize automatic deletion of existing identities or user data.
+
+All subsequent Alpha updates must preserve existing cryptographic identities and provide compatible migration procedures whenever persistent formats change.
+
+### Development validation
+
+- Full development regression: 3,026 tests passed.
+- CRYPTO-06: 78 additional tests passed.
+- No new runtime dependencies.
+
+These results apply to the development checkout and do not establish validation of a published release, cross-version upgrade procedure or independent security certification.
+
 ## v0.1.2-alpha (`0.1.2a0` target) — Release preparation, 29 October 2026
 
 **Status:** Candidate under preparation, not a confirmed published release. The Git tag, final source commit, release artifacts, and GitHub release have not yet been verified or published as part of this preparation. The project and application version declarations have since been aligned to `0.1.2a0`, and the full suite passed 1,993 tests. Previously inspected installed metadata and `dist/` artifacts reflected `0.1.0a0`; fresh release artifacts remain to be built and verified. This entry does not claim that `0.1.2a0` is already installed or tagged.

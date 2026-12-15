@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import base64
 import json
@@ -33,12 +35,28 @@ from garlicsmtp.security.encryptor import (
     _envelope_aad,
 )
 
+def _reject_duplicate_json_fields(
+    pairs: list[tuple[str, object]],
+) -> dict:
+    result = {}
+
+    for name, value in pairs:
+        if name in result:
+            raise ValueError(
+                "invalid encrypted payload"
+            )
+
+        result[name] = value
+
+    return result
+
 def _parse_payload(
     plaintext: bytes,
 ) -> dict:
     try:
         payload = json.loads(
-            plaintext.decode("utf-8")
+            plaintext.decode("utf-8"),
+            object_pairs_hook=_reject_duplicate_json_fields,
         )
     except (
         UnicodeDecodeError,
@@ -66,6 +84,20 @@ def _parse_payload(
         raise ValueError(
             "invalid encrypted payload"
         )
+    seen_headers = set()
+
+    for name, value in payload["headers"].items():
+        normalized_name = name.lower()
+
+        if (
+            not isinstance(value, str)
+            or normalized_name in seen_headers
+        ):
+            raise ValueError(
+                "invalid encrypted payload"
+            )
+
+        seen_headers.add(normalized_name)
 
     return payload
 
@@ -171,6 +203,11 @@ class MessageDecryptor:
             message.body,
             validate=True,
         )
+
+        if len(ciphertext) < 16:
+            raise ValueError(
+                "invalid ciphertext length"
+            )
 
         shared_secret = (
             recipient_private_key.exchange(

@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import base64
 import pytest
@@ -187,3 +189,29 @@ def test_encryption_capability_serializes_public_key():
         "alg=x25519; "
         f"key={encoded_key}"
     )
+
+
+@pytest.mark.parametrize(
+    "public_key_bytes",
+    [
+        bytes(32),
+        b"\x01" + bytes(31),
+    ],
+    ids=[
+        "zero-coordinate",
+        "one-coordinate",
+    ],
+)
+def test_encryption_capability_rejects_unusable_public_key(
+    public_key_bytes,
+):
+    encoded_key = base64.b64encode(
+        public_key_bytes
+    ).decode("ascii")
+
+    with pytest.raises(ValueError):
+        EncryptionCapability.parse(
+            "v=1; "
+            "alg=x25519; "
+            f"key={encoded_key}"
+        )

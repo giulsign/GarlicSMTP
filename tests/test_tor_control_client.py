@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import pytest
 
@@ -222,7 +224,7 @@ def test_tor_control_client_skips_multiple_async_events():
     ]
 
 
-def test_tor_control_client_unsubscribes_event_listener():
+def test_tor_control_client_unsubscribes_equivalent_bound_method():
     connection = FakeConnection(
         lines=[
             "650 CIRC 18 BUILT",
@@ -712,3 +714,68 @@ def test_tor_control_client_adds_onion_with_multiple_ports():
         "Port=25,127.0.0.1:2525 "
         "Port=80,127.0.0.1:8080"
     )
+
+
+@pytest.mark.parametrize(
+    "lines, max_reply_bytes",
+    [
+        (
+            [
+                "250-version=0.4.8.12",
+                "250 OK",
+            ],
+            24,
+        ),
+        (
+            [
+                "250-version=0.4.8.12",
+                "invalid reply",
+            ],
+            1024,
+        ),
+        (
+            [
+                "250-version=0.4.8.12",
+            ],
+            1024,
+        ),
+    ],
+    ids=[
+        "oversized-reply",
+        "malformed-reply",
+        "incomplete-reply",
+    ],
+)
+def test_tor_control_client_closes_on_reply_parser_error(
+    lines,
+    max_reply_bytes,
+):
+    connection = FakeConnection(
+        lines=lines,
+    )
+
+    parser = TorReplyParser(
+        max_reply_bytes=max_reply_bytes,
+    )
+
+    client = TorControlClient(
+        connection=connection,
+        reply_parser=parser,
+    )
+
+    client.connect()
+    authenticate_fake_client(client)
+
+    assert client.connected is True
+    assert client.authenticated is True
+
+    with pytest.raises(TorControlProtocolError):
+        client.get_info("version")
+
+    assert client.connected is False
+    assert client.authenticated is False
+    assert connection.closed is True
+
+    assert connection.sent == [
+        "GETINFO version",
+    ]

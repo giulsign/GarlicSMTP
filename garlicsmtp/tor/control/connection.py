@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import ipaddress
 import socket
@@ -160,6 +162,30 @@ class TorControlConnection:
             )
 
             if separator >= 0:
+                line_length = separator
+            else:
+                line_length = len(
+                    self._receive_buffer
+                )
+
+                if self._receive_buffer.endswith(
+                    b"\r"
+                ):
+                    line_length -= 1
+
+            if line_length > self.max_line_bytes:
+                self.close()
+
+                from garlicsmtp.tor.control.exceptions import (
+                    TorControlProtocolError,
+                )
+
+                raise TorControlProtocolError(
+                    "Tor Control reply line "
+                    "exceeds the configured limit"
+                )
+
+            if separator >= 0:
                 raw_line = bytes(
                     self._receive_buffer[
                         :separator
@@ -172,21 +198,6 @@ class TorControlConnection:
 
                 return self._decode_line(
                     raw_line
-                )
-
-            if (
-                len(self._receive_buffer)
-                > self.max_line_bytes
-            ):
-                self.close()
-
-                from garlicsmtp.tor.control.exceptions import (
-                    TorControlProtocolError,
-                )
-
-                raise TorControlProtocolError(
-                    "Tor Control reply line "
-                    "exceeds the configured limit"
                 )
 
             try:

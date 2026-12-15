@@ -1,3 +1,10 @@
+# Copyright (c) 2026 Giuliano Signorelli
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
+
 hostname = "garlicsmtp.local"
 local_domain = "garlicsmtp.local"
 
@@ -27,4 +34,4 @@ onion_custom_page_enabled = false
 onion_custom_page_path = ""
 
 onion_website_enabled = false
-onion_website_index_path = "/mnt/c/Users/User/Documents/Sito_4STL/index.html"
+onion_website_index_path = ""

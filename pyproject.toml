@@ -1,10 +1,17 @@
+# Copyright (c) 2026 Giuliano Signorelli
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
+
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "GarlicSMTP"
-version = "0.1.2a0"
+version = "0.1.5a0"
 description = "Privacy-oriented SMTP messaging over Tor Onion Services"
 requires-python = ">=3.12"
 
@@ -12,7 +19,7 @@ authors = [
     { name = "Giuliano Signorelli" }
 ]
 
-license = "LicenseRef-PolyForm-Noncommercial-1.0.0"
+license = "AGPL-3.0-only"
 license-files = [
     "LICENSE",
     "NOTICE",
@@ -37,7 +44,7 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
-    "Operating System :: OS Independent",
+    "Operating System :: POSIX :: Linux",
     "Topic :: Communications :: Email",
     "Topic :: Security",
 ]

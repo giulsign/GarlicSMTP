@@ -1,7 +1,11 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
+
+import pytest
 
 from garlicsmtp.smtp.server import SMTPServer
 from garlicsmtp.core.pipeline import Pipeline
@@ -34,6 +38,9 @@ class FakeSocket:
         self.buffer = [
             b"QUIT\r\n"
         ]
+
+    def settimeout(self, value):
+        self.timeout = value
 
     def sendall(self, data: bytes):
         self.sent += data
@@ -82,6 +89,9 @@ def test_smtp_server_rejects_remote_onion_rcpt_with_custom_addresses():
                 f"RCPT TO:<bob@{remote_hostname}>\r\n".encode(),
                 b"QUIT\r\n",
             ]
+
+        def settimeout(self, value):
+            self.timeout = value
 
         def sendall(self, data: bytes):
             self.sent += data
@@ -246,6 +256,9 @@ def test_smtp_server_configures_e2ee_capability():
                 b"EHLO client\r\n",
                 b"QUIT\r\n",
             ]
+
+        def settimeout(self, value):
+            self.timeout = value
 
         def sendall(self, data: bytes):
             self.sent += data
@@ -1102,4 +1115,169 @@ def test_smtp_protocol_rejects_malformed_real_e2ee_header():
             b"554 Transaction failed"
         )
         for reply in connection.sent
+    )
+
+
+@pytest.mark.parametrize(
+    "tampering",
+    ["none", "attachment", "body"],
+)
+def test_smtp_protocol_verifies_trusted_e2ee_multipart_message(
+    tampering,
+):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey,
+    )
+    from garlicsmtp.security.signer import MessageSigner
+    from garlicsmtp.security.trust_store import MemoryTrustStore
+    from garlicsmtp.security.verifier import Ed25519MessageVerifier
+    from garlicsmtp.smtp.mime import MimeAttachment, MimeEncoder
+
+    sender = "alice@sender.onion"
+    recipient = "bob@local.onion"
+    body = "Trusted multipart message"
+    boundary = "garlic-signature-test-boundary"
+
+    attachment = MimeAttachment(
+        filename="document.bin",
+        declared_mime="application/octet-stream",
+        content=b"\x00\x01\x02trusted-attachment\xff",
+    )
+
+    signing_key = Ed25519PrivateKey.generate()
+    encryption_key = X25519PrivateKey.generate()
+
+    trust_store = MemoryTrustStore()
+    trust_store.trust(
+        sender,
+        signing_key.public_key().public_bytes_raw(),
+    )
+
+    verifier = Ed25519MessageVerifier(
+        trust_store=trust_store,
+    )
+
+    plaintext = MailMessage(
+        envelope=Envelope(
+            sender=sender,
+            recipients=[recipient],
+        ),
+        headers=MailHeaders(
+            fields={
+                "Subject": "Trusted attachment",
+                "MIME-Version": "1.0",
+                "Content-Type": (
+                    "multipart/mixed; "
+                    f'boundary="{boundary}"'
+                ),
+            }
+        ),
+        body=MimeEncoder.encode_multipart_mixed(
+            text=body,
+            attachments=[attachment],
+            boundary=boundary,
+        ),
+    )
+
+    signed = MessageSigner(signing_key).sign(
+        plaintext
+    )
+
+    assert (
+        verifier.verify(signed)
+        == VerificationStatus.VERIFIED
+    )
+
+    expected_status = VerificationStatus.VERIFIED
+
+    if tampering == "attachment":
+        attachment = MimeAttachment(
+            filename="document.bin",
+            declared_mime="application/octet-stream",
+            content=b"modified-attachment",
+        )
+        expected_status = VerificationStatus.INVALID
+
+    elif tampering == "body":
+        body = "Modified multipart message"
+        expected_status = VerificationStatus.INVALID
+
+    if tampering != "none":
+        original_body = signed.body
+
+        signed.body = MimeEncoder.encode_multipart_mixed(
+            text=body,
+            attachments=[attachment],
+            boundary=boundary,
+        )
+
+        assert signed.body != original_body
+
+        assert (
+            verifier.verify(signed)
+            == VerificationStatus.INVALID
+        )
+
+    encrypted = MessageEncryptor().encrypt(
+        signed,
+        encryption_key.public_key(),
+    )
+
+    serialized = SMTPClient.serialize_message(
+        encrypted
+    )
+
+    client = FakeSocket()
+    client.buffer = [
+        b"EHLO client\r\n",
+        f"MAIL FROM:<{sender}>\r\n".encode("ascii"),
+        f"RCPT TO:<{recipient}>\r\n".encode("ascii"),
+        b"DATA\r\n",
+        *[
+            line.encode("utf-8") + b"\r\n"
+            for line in serialized.split("\r\n")
+        ],
+        b".\r\n",
+        b"QUIT\r\n",
+    ]
+
+    captured = []
+
+    class CapturePipeline:
+        def execute(self, context):
+            captured.append(context)
+            return context
+
+    connection = SMTPConnection(
+        client,
+        ("127.0.0.1", 10000),
+    )
+
+    protocol = SMTPProtocol(
+        connection,
+        hostname="local.onion",
+        pipeline=CapturePipeline(),
+        verifier=verifier,
+        decryptor=MessageDecryptor(),
+        encryption_private_key=encryption_key,
+    )
+
+    protocol.serve()
+
+    assert len(captured) == 1
+
+    context = captured[0]
+
+    assert context.message.envelope.sender == sender
+    assert context.message.envelope.recipients == [
+        recipient,
+    ]
+    assert context.message.body == body
+    assert context.attachments == [attachment]
+
+    assert b"250 Message accepted\r\n" in client.sent
+
+    assert (
+        context.verification_status
+        == expected_status
     )

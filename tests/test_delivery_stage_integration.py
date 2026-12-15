@@ -1,7 +1,11 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
+
+import pytest
 
 from garlicsmtp.core.pipeline import Pipeline
 from garlicsmtp.core.pipeline import PipelineContext
@@ -316,3 +320,169 @@ def test_pipeline_discovers_missing_remote_key_before_queue(
     assert decrypted.body == (
         "FIRST-CONTACT-PLAINTEXT-SENTINEL"
     )
+
+
+@pytest.mark.parametrize(
+    "has_encryptor,has_key_store",
+    [
+        (False, False),
+        (True, False),
+        (False, True),
+    ],
+)
+def test_pipeline_rejects_remote_message_with_incomplete_e2ee(
+    message,
+    has_encryptor,
+    has_key_store,
+):
+    host = "a" * 56 + ".onion"
+
+    message.envelope.recipients = [
+        f"bob@{host}"
+    ]
+
+    message.body = (
+        "MUST-NOT-BE-QUEUED-IN-PLAINTEXT"
+    )
+
+    key_store = None
+
+    if has_key_store:
+        key_store = MemoryEncryptionKeyStore()
+
+        private_key = X25519PrivateKey.generate()
+
+        key_store.remember(
+            host,
+            private_key.public_key().public_bytes_raw(),
+        )
+
+    encryptor = (
+        MessageEncryptor()
+        if has_encryptor
+        else None
+    )
+
+    queue = QueueManager()
+
+    stage = DeliveryStage(
+        store=MessageStore(),
+        queue_stage=QueueStage(queue),
+        local_domains={"local.onion"},
+        encryptor=encryptor,
+        encryption_key_store=key_store,
+    )
+
+    context = stage.process(
+        PipelineContext(
+            message=message,
+        )
+    )
+
+    assert queue.size() == 0
+    assert context.accepted is False
+
+
+@pytest.mark.parametrize(
+    "public_key",
+    [
+        bytes(32),
+        b"\x01" + bytes(31),
+    ],
+    ids=["zero", "low-order-one"],
+)
+def test_pipeline_rejects_unusable_persistent_encryption_key(
+    message,
+    tmp_path,
+    public_key,
+):
+    import base64
+    import json
+
+    from garlicsmtp.security.encryption_key_store import (
+        FileEncryptionKeyStore,
+    )
+
+    host = "a" * 56 + ".onion"
+
+    message.envelope.recipients = [
+        f"bob@{host}"
+    ]
+
+    message.headers.add(
+        "Subject",
+        "Secret subject",
+    )
+
+    message.body = (
+        "UNUSABLE-PIN-PLAINTEXT-SENTINEL"
+    )
+
+    path = tmp_path / "keys.json"
+
+    path.write_text(
+        json.dumps(
+            {
+                host: base64.b64encode(
+                    public_key
+                ).decode("ascii"),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    path.chmod(0o600)
+    original_data = path.read_bytes()
+
+    key_store = FileEncryptionKeyStore(path)
+
+    discovered = []
+
+    def discover_encryption_key(hostname):
+        discovered.append(hostname)
+
+    queue = QueueManager()
+
+    stage = DeliveryStage(
+        store=MessageStore(),
+        queue_stage=QueueStage(queue),
+        local_domains={"local.onion"},
+        encryptor=MessageEncryptor(),
+        encryption_key_store=key_store,
+        discover_encryption_key=(
+            discover_encryption_key
+        ),
+    )
+
+    context = PipelineContext(
+        message=message,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="invalid encryption key",
+    ):
+        stage.process(context)
+
+    assert queue.size() == 0
+    assert discovered == []
+
+    assert context.message is message
+
+    assert message.body == (
+        "UNUSABLE-PIN-PLAINTEXT-SENTINEL"
+    )
+
+    assert message.headers.get(
+        "Subject"
+    ) == "Secret subject"
+
+    assert message.headers.get(
+        ENCRYPTION_HEADER
+    ) is None
+
+    assert message.envelope.recipients == [
+        f"bob@{host}"
+    ]
+
+    assert path.read_bytes() == original_data

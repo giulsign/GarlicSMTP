@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import pytest
 from pathlib import Path
@@ -290,12 +292,12 @@ def test_application_builder_connects_runtime_services(
     assert len(services) == 6
 
     assert services[0] is context.smtp_server
+    assert services[1] is context.imap_server
     assert isinstance(
-        services[1],
+        services[2],
         OnionPresenceHttpService,
     )
-    assert services[2] is context.onion_service
-    assert services[3] is context.imap_server
+    assert services[3] is context.onion_service
     assert services[4] is context.queue_worker
     assert services[5] is context.tor_monitor
 
@@ -399,8 +401,8 @@ def test_application_builder_puts_onion_service_after_smtp():
 
     assert runtime.services == [
         smtp_server,
-        onion_service,
         imap_server,
+        onion_service,
         queue_worker,
         tor_monitor,
     ]
@@ -742,7 +744,8 @@ def test_application_builder_configures_e2ee_capability(
     ).build()
 
     identity = EncryptionIdentity(
-        paths.root_dir / "encryption.key"
+        paths.root_dir / "encryption.key",
+        dek=dek,
     )
 
     capability = EncryptionCapability.parse(
@@ -810,7 +813,7 @@ def test_application_builder_pins_discovered_e2ee_key(
     capability = EncryptionCapability.parse(
         (
             "v=1; alg=x25519; "
-            "key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+            "key=CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
         )
     )
 
@@ -826,7 +829,7 @@ def test_application_builder_pins_discovered_e2ee_key(
 
     assert (
         context.encryption_key_store.get(host)
-        == b"\x00" * 32
+        == b"\x09" + bytes(31)
     )
 
     context.queue.backend.close()
@@ -1446,7 +1449,8 @@ def test_application_builder_wires_inbound_e2ee_decryption(
         )
 
         expected_identity = EncryptionIdentity(
-            paths.root_dir / "encryption.key"
+            paths.root_dir / "encryption.key",
+            dek=dek,
         )
 
         assert (
@@ -1559,6 +1563,9 @@ def test_application_builder_delivers_inbound_e2ee_plaintext_to_mailbox(
                     b".\r\n",
                     b"QUIT\r\n",
                 ]
+
+            def settimeout(self, value):
+                self.timeout = value
 
             def sendall(self, data: bytes):
                 self.sent += data
@@ -1724,6 +1731,9 @@ def test_application_builder_verifies_signed_inbound_e2ee_message(
                     b"QUIT\r\n",
                 ]
 
+            def settimeout(self, value):
+                self.timeout = value
+
             def sendall(self, data: bytes):
                 self.sent += data
 
@@ -1872,6 +1882,9 @@ def test_application_builder_preserves_plaintext_smtp_inbound_delivery(
                     b".\r\n",
                     b"QUIT\r\n",
                 ]
+
+            def settimeout(self, value):
+                self.timeout = value
 
             def sendall(self, data: bytes):
                 self.sent += data
@@ -2235,6 +2248,8 @@ def test_application_builder_registers_http_presence_before_onion(
 
         http_service = http_services[0]
 
+        assert context.onion_presence_http_service is http_service
+
         assert http_service.host == "127.0.0.1"
         assert http_service.port == 18080
 
@@ -2266,6 +2281,7 @@ def test_application_builder_omits_http_presence_when_tor_disabled(
 
     try:
         assert context.onion_service is None
+        assert context.onion_presence_http_service is None
 
         assert not any(
             isinstance(service, OnionPresenceHttpService)
@@ -2712,3 +2728,363 @@ def test_application_builder_blocks_remote_rcpt_with_custom_addresses(
     finally:
         context.queue.backend.close()
         context.store.backend.close()
+
+
+def test_application_builder_does_not_publish_onion_when_imap_start_fails():
+    from garlicsmtp.core.engine import RuntimeState
+
+    events = []
+
+    class RecordingService:
+
+        def __init__(self, name):
+            self.name = name
+
+        def start(self):
+            events.append(("start", self.name))
+
+            if self.name == "imap":
+                raise OSError("IMAP binding failed")
+
+        def stop(self):
+            events.append(("stop", self.name))
+
+    runtime = ApplicationBuilder._build_runtime(
+        smtp_server=RecordingService("smtp"),
+        imap_server=RecordingService("imap"),
+        queue_worker=RecordingService("queue"),
+        onion_service=RecordingService("onion"),
+        tor_monitor=RecordingService("monitor"),
+        onion_presence_http_service=RecordingService("http"),
+        logger=None,
+    )
+
+    with pytest.raises(
+        OSError,
+        match="IMAP binding failed",
+    ):
+        runtime.start()
+
+    assert runtime.state is RuntimeState.STOPPED
+
+    assert events == [
+        ("start", "smtp"),
+        ("start", "imap"),
+        ("stop", "smtp"),
+    ]
+
+
+def test_application_builder_preserves_encrypted_identities(
+    tmp_path,
+    dek,
+):
+    from garlicsmtp.security.signing_identity import (
+        SigningIdentity,
+    )
+
+    paths = ApplicationPaths(
+        root_dir=tmp_path / "garlicsmtp"
+    )
+
+    settings = ApplicationSettings()
+    settings.tor.enabled = False
+
+    encryption_path = (
+        paths.root_dir / "encryption.key"
+    )
+    signing_path = (
+        paths.root_dir / "signing.key"
+    )
+
+    first = ApplicationBuilder(
+        paths=paths,
+        settings=settings,
+        dek=dek,
+    ).build()
+
+    try:
+        assert encryption_path.is_file()
+        assert signing_path.is_file()
+
+        original_encryption_data = (
+            encryption_path.read_bytes()
+        )
+        original_signing_data = (
+            signing_path.read_bytes()
+        )
+
+        original_encryption_key = (
+            first.smtp_server
+            .encryption_private_key
+            .public_key()
+            .public_bytes_raw()
+        )
+
+        original_signing_key = (
+            SigningIdentity(
+                signing_path,
+                dek=dek,
+            )
+            .private_key
+            .public_key()
+            .public_bytes_raw()
+        )
+
+        assert len(original_encryption_data) == 61
+        assert len(original_signing_data) == 61
+
+    finally:
+        first.queue.backend.close()
+        first.store.backend.close()
+
+    second = ApplicationBuilder(
+        paths=paths,
+        settings=settings,
+        dek=dek,
+    ).build()
+
+    try:
+        assert encryption_path.is_file()
+        assert signing_path.is_file()
+
+        assert (
+            encryption_path.read_bytes()
+            == original_encryption_data
+        )
+
+        assert (
+            signing_path.read_bytes()
+            == original_signing_data
+        )
+
+        assert (
+            second.smtp_server
+            .encryption_private_key
+            .public_key()
+            .public_bytes_raw()
+            == original_encryption_key
+        )
+
+        assert (
+            SigningIdentity(
+                signing_path,
+                dek=dek,
+            )
+            .private_key
+            .public_key()
+            .public_bytes_raw()
+            == original_signing_key
+        )
+
+        capability = EncryptionCapability.parse(
+            second.smtp_server.e2ee_capability
+        )
+
+        assert (
+            capability.public_key.public_bytes_raw()
+            == original_encryption_key
+        )
+
+    finally:
+        second.queue.backend.close()
+        second.store.backend.close()
+
+
+def test_application_builder_preserves_identities_after_account_recovery(
+    tmp_path,
+):
+    from garlicsmtp.security.auth.account_credentials import (
+        AccountCredentialStore,
+    )
+    from garlicsmtp.security.at_rest_key_manager import (
+        AtRestKeyManager,
+    )
+    from garlicsmtp.security.signing_identity import (
+        SigningIdentity,
+    )
+
+    paths = ApplicationPaths(
+        root_dir=tmp_path / "garlicsmtp"
+    )
+
+    settings = ApplicationSettings()
+    settings.tor.enabled = False
+
+    credentials_path = (
+        paths.root_dir / "account-credentials.json"
+    )
+
+    credentials = AccountCredentialStore(
+        path=credentials_path,
+    )
+
+    username = "alice"
+    old_password = "Garlic1!"
+    new_password = "NewGarlic2!"
+
+    manager = AtRestKeyManager()
+
+    old_recovery = manager.generate_recovery_key()
+    new_recovery = manager.generate_recovery_key()
+
+    credentials.create(
+        username=username,
+        password=old_password,
+    )
+
+    credentials.enable_recovery(
+        username=username,
+        password=old_password,
+        recovery_key=old_recovery,
+    )
+
+    original_dek = credentials.unlock_dek_with_password(
+        username=username,
+        password=old_password,
+    )
+
+    encryption_path = (
+        paths.root_dir / "encryption.key"
+    )
+    signing_path = (
+        paths.root_dir / "signing.key"
+    )
+
+    first = ApplicationBuilder(
+        paths=paths,
+        settings=settings,
+        dek=original_dek,
+    ).build()
+
+    try:
+        original_encryption_data = (
+            encryption_path.read_bytes()
+        )
+        original_signing_data = (
+            signing_path.read_bytes()
+        )
+
+        original_encryption_key = (
+            first.smtp_server
+            .encryption_private_key
+            .public_key()
+            .public_bytes_raw()
+        )
+
+        original_signing_key = (
+            SigningIdentity(
+                signing_path,
+                dek=original_dek,
+            )
+            .private_key
+            .public_key()
+            .public_bytes_raw()
+        )
+
+        assert len(original_encryption_data) == 61
+        assert len(original_signing_data) == 61
+
+    finally:
+        first.queue.backend.close()
+        first.store.backend.close()
+
+    credentials.reset_password_with_recovery(
+        username=username,
+        recovery_key=old_recovery,
+        new_password=new_password,
+        new_recovery_key=new_recovery,
+    )
+
+    reopened = AccountCredentialStore(
+        path=credentials_path,
+    )
+
+    recovered_dek = reopened.unlock_dek_with_password(
+        username=username,
+        password=new_password,
+    )
+
+    assert recovered_dek == original_dek
+
+    assert (
+        reopened.unlock_dek_with_recovery(
+            username=username,
+            recovery_key=new_recovery,
+        )
+        == original_dek
+    )
+
+    assert not reopened.authenticate(
+        username=username,
+        password=old_password,
+    )
+
+    with pytest.raises(ValueError):
+        reopened.unlock_dek_with_password(
+            username=username,
+            password=old_password,
+        )
+
+    with pytest.raises(ValueError):
+        reopened.unlock_dek_with_recovery(
+            username=username,
+            recovery_key=old_recovery,
+        )
+
+    assert (
+        encryption_path.read_bytes()
+        == original_encryption_data
+    )
+    assert (
+        signing_path.read_bytes()
+        == original_signing_data
+    )
+
+    second = ApplicationBuilder(
+        paths=paths,
+        settings=settings,
+        dek=recovered_dek,
+    ).build()
+
+    try:
+        assert (
+            second.smtp_server
+            .encryption_private_key
+            .public_key()
+            .public_bytes_raw()
+            == original_encryption_key
+        )
+
+        assert (
+            SigningIdentity(
+                signing_path,
+                dek=recovered_dek,
+            )
+            .private_key
+            .public_key()
+            .public_bytes_raw()
+            == original_signing_key
+        )
+
+        capability = EncryptionCapability.parse(
+            second.smtp_server.e2ee_capability
+        )
+
+        assert (
+            capability.public_key.public_bytes_raw()
+            == original_encryption_key
+        )
+
+        assert (
+            encryption_path.read_bytes()
+            == original_encryption_data
+        )
+
+        assert (
+            signing_path.read_bytes()
+            == original_signing_data
+        )
+
+    finally:
+        second.queue.backend.close()
+        second.store.backend.close()

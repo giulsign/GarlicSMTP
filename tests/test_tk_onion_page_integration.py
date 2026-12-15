@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import inspect
 from pathlib import Path
@@ -62,8 +64,23 @@ def test_main_window_creates_onion_page_section_with_settings_path(
         calls.append(("factory", path))
         return preferences
 
-    def fake_section(parent, *, preferences):
-        calls.append(("section", parent, preferences))
+    def configure_website(**kwargs):
+        pass
+
+    def fake_section(
+        parent,
+        *,
+        preferences,
+        on_website_configuration_saved,
+    ):
+        calls.append(
+            (
+                "section",
+                parent,
+                preferences,
+                on_website_configuration_saved,
+            )
+        )
         return object()
 
     monkeypatch.setattr(
@@ -80,7 +97,14 @@ def test_main_window_creates_onion_page_section_with_settings_path(
         raising=False,
     )
 
+    from types import SimpleNamespace
+
     window = MainWindow.__new__(MainWindow)
+
+    window.view_model = SimpleNamespace(
+        configure_onion_website=configure_website
+    )
+
     parent = object()
 
     result = window._create_onion_page_section(
@@ -90,7 +114,12 @@ def test_main_window_creates_onion_page_section_with_settings_path(
 
     assert calls == [
         ("factory", settings_path),
-        ("section", parent, preferences),
+        (
+            "section",
+            parent,
+            preferences,
+            configure_website,
+        ),
     ]
     assert result is not None
 
@@ -124,3 +153,75 @@ def test_main_window_reserves_row_for_onion_preferences():
     assert "messages_row = 3" in source
     assert "row=3" in source
     assert "messages_row = 4" in source
+
+
+def test_main_window_connects_website_configuration_callback(
+    tmp_path,
+    monkeypatch,
+):
+    from types import SimpleNamespace
+
+    import garlicsmtp.gui.tk_main_window as module
+
+    settings_path = tmp_path / "settings.toml"
+    preferences = object()
+    parent = object()
+    calls = []
+
+    def configure_website(**kwargs):
+        calls.append(kwargs)
+
+    def fake_factory(path):
+        assert path == settings_path
+        return preferences
+
+    def fake_section(
+        parent_arg,
+        *,
+        preferences,
+        on_website_configuration_saved=None,
+    ):
+        assert parent_arg is parent
+
+        return SimpleNamespace(
+            preferences=preferences,
+            callback=on_website_configuration_saved,
+        )
+
+    monkeypatch.setattr(
+        module,
+        "create_onion_page_preferences",
+        fake_factory,
+    )
+
+    monkeypatch.setattr(
+        module,
+        "OnionPageSection",
+        fake_section,
+    )
+
+    window = MainWindow.__new__(MainWindow)
+
+    window.view_model = SimpleNamespace(
+        configure_onion_website=configure_website
+    )
+
+    section = window._create_onion_page_section(
+        parent,
+        settings_path,
+    )
+
+    assert section.preferences is preferences
+    assert section.callback is configure_website
+
+    section.callback(
+        enabled=True,
+        index_path="/tmp/website/index.html",
+    )
+
+    assert calls == [
+        {
+            "enabled": True,
+            "index_path": "/tmp/website/index.html",
+        }
+    ]

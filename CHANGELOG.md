@@ -2,6 +2,33 @@
 
 This changelog records dated development milestones, documented changes, and experimental verification. Historical statements describe what was known at the time; they are not assertions about the present status of earlier tags or releases. Developer-reported checks and operator-executed experiments are not independent security certification.
 
+## Unreleased — Development security hardening
+
+### Cryptographic identity protection — 2 December 2026
+
+- Protected persistent X25519 encryption and Ed25519 signing private keys using ChaCha20-Poly1305 authenticated encryption and separate HKDF-SHA256-derived keys from the existing 32-byte DEK.
+- Introduced a versioned 61-byte encrypted identity format, replacing the previous 32-byte raw private-key format.
+- Strengthened private-key file validation, filesystem permissions, atomic replacement and temporary-file resource handling.
+- Verified rejection of invalid, corrupted and incorrectly encrypted identity files without silently replacing existing keys.
+- Verified identity continuity across application reconstruction and account recovery, without changing the existing password or recovery-key workflows.
+- Recorded permanent identity-continuity and functional-preservation requirements in `docs/installation-architecture.md` (S8 and S9).
+
+### Compatibility notice
+
+The transition from legacy raw private-key files to the encrypted identity format may require a fresh installation. No automatic legacy identity migration is provided.
+
+This is a one-time compatibility exception authorized by the project maintainer. It does not authorize automatic deletion of existing identities or user data.
+
+All subsequent Alpha updates must preserve existing cryptographic identities and provide compatible migration procedures whenever persistent formats change.
+
+### Development validation
+
+- Full development regression: 3,026 tests passed.
+- CRYPTO-06: 78 additional tests passed.
+- No new runtime dependencies.
+
+These results apply to the development checkout and do not establish validation of a published release, cross-version upgrade procedure or independent security certification.
+
 ## v0.1.2-alpha (`0.1.2a0`) — Tagged Alpha baseline, 5 November 2026
 
 **Version and source status:** `pyproject.toml` and `garlicsmtp/__init__.py` declare `0.1.2a0`. The project maintainer confirms that source consolidation is complete and the `v0.1.2-alpha` Git tag exists on GitHub. These are maintainer confirmations, not an independent inspection of the tagged tree. A Git tag does **not** by itself establish that a GitHub Release, validated wheel, or source-distribution artifact has been published.

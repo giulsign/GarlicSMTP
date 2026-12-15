@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import pytest
 
@@ -625,6 +627,11 @@ def test_onion_page_section_on_save_includes_website(
         lambda *args, **kwargs: None,
     )
 
+    monkeypatch.setattr(
+        "garlicsmtp.gui.tk_onion_page_section.messagebox.askyesno",
+        lambda *args, **kwargs: True,
+    )
+
     section._on_save()
 
     assert calls == [
@@ -858,6 +865,11 @@ def test_onion_page_section_on_save_uses_combined_selection(
         lambda *args, **kwargs: error_messages.append(args),
     )
 
+    monkeypatch.setattr(
+        "garlicsmtp.gui.tk_onion_page_section.messagebox.askyesno",
+        lambda *args, **kwargs: True,
+    )
+
     section._on_save()
 
     assert combined_calls == [
@@ -984,6 +996,11 @@ def test_onion_page_section_on_save_accepts_website_path_relative_to_config(
         lambda *args, **kwargs: successes.append(args),
     )
 
+    monkeypatch.setattr(
+        "garlicsmtp.gui.tk_onion_page_section.messagebox.askyesno",
+        lambda *args, **kwargs: True,
+    )
+
     section._on_save()
 
     assert calls == [
@@ -996,3 +1013,372 @@ def test_onion_page_section_on_save_accepts_website_path_relative_to_config(
     ]
     assert errors == []
     assert len(successes) == 1
+
+
+@pytest.mark.parametrize(
+    "confirmed",
+    [False, True],
+    ids=["refused", "accepted"],
+)
+def test_onion_page_section_requires_website_confirmation(
+    tmp_path,
+    monkeypatch,
+    confirmed,
+):
+    import garlicsmtp.gui.tk_onion_page_section as module
+
+    class FakeVar:
+        def __init__(self, value):
+            self.value = value
+
+        def get(self):
+            return self.value
+
+        def set(self, value):
+            self.value = value
+
+    website_index = tmp_path / "index.html"
+    website_index.write_text(
+        "<html><body>Test website</body></html>",
+        encoding="utf-8",
+    )
+
+    section = OnionPageSection.__new__(
+        OnionPageSection
+    )
+
+    section._preferences_load_failed = False
+    section.enabled_var = FakeVar(False)
+    section.html_path_var = FakeVar("")
+    section.website_enabled_var = FakeVar(True)
+    section.website_html_path_var = FakeVar(
+        str(website_index)
+    )
+
+    events = []
+    saved = []
+    confirmations = []
+    errors = []
+    successes = []
+
+    def fake_confirm(*args, **kwargs):
+        events.append("confirm")
+        confirmations.append((args, kwargs))
+        return confirmed
+
+    def fake_save(**kwargs):
+        events.append("save")
+        saved.append(kwargs)
+
+    section.save_combined_selection = fake_save
+
+    monkeypatch.setattr(
+        module.messagebox,
+        "askyesno",
+        fake_confirm,
+    )
+
+    monkeypatch.setattr(
+        module.messagebox,
+        "showerror",
+        lambda *args, **kwargs: errors.append(args),
+    )
+
+    monkeypatch.setattr(
+        module.messagebox,
+        "showinfo",
+        lambda *args, **kwargs: successes.append(args),
+    )
+
+    section._on_save()
+
+    if confirmed:
+        assert events == ["confirm", "save"]
+
+        assert saved == [
+            {
+                "custom_enabled": False,
+                "custom_html_path": "",
+                "website_enabled": True,
+                "website_index_path": str(website_index),
+            }
+        ]
+
+        assert len(successes) == 1
+
+    else:
+        assert events == ["confirm"]
+        assert saved == []
+        assert successes == []
+
+    assert len(confirmations) == 1
+    assert confirmations[0][1]["parent"] is section
+    assert confirmations[0][1]["default"] == "no"
+    assert errors == []
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "disabled",
+        "empty-path",
+        "missing-file",
+        "directory",
+        "confirmation-error",
+    ],
+)
+def test_onion_page_section_website_confirmation_boundaries(
+    tmp_path,
+    monkeypatch,
+    scenario,
+):
+    import garlicsmtp.gui.tk_onion_page_section as module
+
+    class FakeVar:
+        def __init__(self, value):
+            self.value = value
+
+        def get(self):
+            return self.value
+
+        def set(self, value):
+            self.value = value
+
+    website_index = tmp_path / "index.html"
+    website_index.write_text(
+        "<html><body>Test website</body></html>",
+        encoding="utf-8",
+    )
+
+    website_enabled = scenario != "disabled"
+
+    website_path = {
+        "disabled": str(website_index),
+        "empty-path": "",
+        "missing-file": str(tmp_path / "missing.html"),
+        "directory": str(tmp_path),
+        "confirmation-error": str(website_index),
+    }[scenario]
+
+    section = OnionPageSection.__new__(
+        OnionPageSection
+    )
+
+    section._preferences_load_failed = False
+    section.enabled_var = FakeVar(True)
+    section.html_path_var = FakeVar("custom.html")
+    section.website_enabled_var = FakeVar(
+        website_enabled
+    )
+    section.website_html_path_var = FakeVar(
+        website_path
+    )
+
+    confirmations = []
+    saved = []
+    errors = []
+    successes = []
+
+    def fake_confirm(*args, **kwargs):
+        confirmations.append((args, kwargs))
+
+        if scenario == "confirmation-error":
+            raise RuntimeError(
+                "Confirmation dialog failed"
+            )
+
+        pytest.fail(
+            "Unexpected confirmation dialog"
+        )
+
+    section.save_combined_selection = (
+        lambda **kwargs: saved.append(kwargs)
+    )
+
+    monkeypatch.setattr(
+        module.messagebox,
+        "askyesno",
+        fake_confirm,
+    )
+
+    monkeypatch.setattr(
+        module.messagebox,
+        "showerror",
+        lambda *args, **kwargs: errors.append(args),
+    )
+
+    monkeypatch.setattr(
+        module.messagebox,
+        "showinfo",
+        lambda *args, **kwargs: successes.append(args),
+    )
+
+    section._on_save()
+
+    if scenario == "disabled":
+        assert confirmations == []
+
+        assert saved == [
+            {
+                "custom_enabled": True,
+                "custom_html_path": "custom.html",
+                "website_enabled": False,
+                "website_index_path": website_path,
+            }
+        ]
+
+        assert errors == []
+        assert len(successes) == 1
+
+    else:
+        assert saved == []
+        assert successes == []
+        assert len(errors) == 1
+
+        assert errors[0][0] == (
+            "Onion configuration error"
+        )
+
+        if scenario == "confirmation-error":
+            assert len(confirmations) == 1
+        else:
+            assert confirmations == []
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "accepted",
+        "refused",
+        "disabled",
+        "save-error",
+        "callback-error",
+    ],
+)
+def test_onion_page_section_notifies_website_configuration(
+    tmp_path,
+    monkeypatch,
+    scenario,
+):
+    from types import SimpleNamespace
+
+    import garlicsmtp.gui.tk_onion_page_section as module
+
+    website_index = tmp_path / "index.html"
+    website_index.write_text(
+        "<html><body>Website</body></html>",
+        encoding="utf-8",
+    )
+
+    section = OnionPageSection.__new__(
+        OnionPageSection
+    )
+
+    section.preferences = SimpleNamespace(
+        settings_path=tmp_path / "settings.toml"
+    )
+
+    section._preferences_load_failed = False
+
+    section.enabled_var = SimpleNamespace(
+        get=lambda: False
+    )
+    section.html_path_var = SimpleNamespace(
+        get=lambda: ""
+    )
+    section.website_enabled_var = SimpleNamespace(
+        get=lambda: scenario != "disabled"
+    )
+    section.website_html_path_var = SimpleNamespace(
+        get=lambda: "index.html"
+    )
+
+    events = []
+    saved = []
+    notifications = []
+
+    def fake_confirm(*args, **kwargs):
+        events.append("confirm")
+        return scenario != "refused"
+
+    def fake_save(**kwargs):
+        events.append("save")
+
+        if scenario == "save-error":
+            raise OSError("Configuration write failed")
+
+        saved.append(kwargs)
+
+    def fake_callback(**kwargs):
+        events.append("callback")
+        notifications.append(kwargs)
+
+        if scenario == "callback-error":
+            raise RuntimeError(
+                "Website configuration failed"
+            )
+
+    section.save_combined_selection = fake_save
+    section.on_website_configuration_saved = fake_callback
+
+    monkeypatch.setattr(
+        module.messagebox,
+        "askyesno",
+        fake_confirm,
+    )
+
+    monkeypatch.setattr(
+        module.messagebox,
+        "showinfo",
+        lambda *args, **kwargs: events.append("success"),
+    )
+
+    monkeypatch.setattr(
+        module.messagebox,
+        "showerror",
+        lambda *args, **kwargs: events.append("error"),
+    )
+
+    section._on_save()
+
+    expected_events = {
+        "accepted": [
+            "confirm", "save", "callback", "success"
+        ],
+        "refused": [
+            "confirm"
+        ],
+        "disabled": [
+            "save", "callback", "success"
+        ],
+        "save-error": [
+            "confirm", "save", "error"
+        ],
+        "callback-error": [
+            "confirm", "save", "callback", "error"
+        ],
+    }
+
+    assert events == expected_events[scenario]
+
+    if scenario in ("refused", "save-error"):
+        assert saved == []
+        assert notifications == []
+    else:
+        assert len(saved) == 1
+
+        assert (
+            saved[0]["website_index_path"]
+            == "index.html"
+        )
+
+        assert notifications == [
+            {
+                "enabled": scenario != "disabled",
+                "index_path": (
+                    None
+                    if scenario == "disabled"
+                    else str(website_index)
+                ),
+            }
+        ]

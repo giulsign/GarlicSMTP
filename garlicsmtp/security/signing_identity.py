@@ -1,12 +1,19 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from pathlib import Path
 import os
 import tempfile
 
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from garlicsmtp.security.at_rest_cipher import (
+    AtRestCipher,
+)
 from cryptography.hazmat.primitives import (
     serialization,
 )
@@ -20,7 +27,20 @@ class SigningIdentity:
     def __init__(
         self,
         path: Path,
+        *,
+        dek: bytes,
     ):
+        if not isinstance(dek, bytes) or len(dek) != 32:
+            raise ValueError("invalid DEK")
+
+        storage_key = HKDF(
+            algorithm=hashes.SHA256(),
+            length=32,
+            salt=None,
+            info=b"GarlicSMTP signing identity v1",
+        ).derive(dek)
+
+        self._cipher = AtRestCipher(storage_key)
         self.path = Path(path)
         self._reject_symlink()
         self.private_key = self._load_or_create()
@@ -42,11 +62,25 @@ class SigningIdentity:
     def _load(
         self,
     ) -> Ed25519PrivateKey:
-        raw = self.path.read_bytes()
+        with self.path.open("rb") as handle:
+            encrypted = handle.read(62)
 
-        return Ed25519PrivateKey.from_private_bytes(
+        if len(encrypted) != 61:
+            raise ValueError("invalid encrypted private key length")
+
+        raw = self._cipher.decrypt(encrypted)
+
+        if len(raw) != 32:
+            raise ValueError("invalid private key length")
+
+        private_key = Ed25519PrivateKey.from_private_bytes(
             raw
         )
+
+        self.path.parent.chmod(0o700)
+        self.path.chmod(0o600)
+
+        return private_key
 
     def _save(
         self,
@@ -68,6 +102,7 @@ class SigningIdentity:
             format=serialization.PrivateFormat.Raw,
             encryption_algorithm=serialization.NoEncryption(),
         )
+        encrypted = self._cipher.encrypt(raw)
 
         fd, temporary_name = tempfile.mkstemp(
             dir=self.path.parent,
@@ -80,18 +115,16 @@ class SigningIdentity:
         )
 
         try:
-            os.chmod(
-                temporary_path,
-                0o600,
-            )
-
             with os.fdopen(
                 fd,
                 "wb",
             ) as handle:
-                handle.write(
-                    raw
+                os.chmod(
+                    temporary_path,
+                    0o600,
                 )
+
+                handle.write(encrypted)
 
                 handle.flush()
 

@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import json
 from pathlib import Path
@@ -88,7 +90,7 @@ class AccountCredentialStore:
 
         file_stat = self.path.lstat()
 
-        if stat.S_ISLNK(
+        if not stat.S_ISREG(
             file_stat.st_mode
         ):
             raise ValueError(
@@ -116,26 +118,25 @@ class AccountCredentialStore:
             ) from exc
 
         if (
-            "username" not in data
+            not isinstance(data, dict)
+            or "username" not in data
             or "password_hash" not in data
         ):
             raise ValueError(
                 "Invalid account credentials"
             )
 
-        password_hash = data["password_hash"]
+        username = data["username"]
 
         if (
-            not isinstance(
-                password_hash,
-                str,
+            not isinstance(username, str)
+            or not username.strip()
+        ):
+            raise ValueError(
+                "Invalid account credentials"
             )
-            or len(
-                password_hash.split("$")
-            ) != 7
-            or not password_hash.startswith(
-                "scrypt$"
-            )
+        if not PasswordHasher().validate_hash(
+            data["password_hash"]
         ):
             raise ValueError(
                 "Invalid account credentials"

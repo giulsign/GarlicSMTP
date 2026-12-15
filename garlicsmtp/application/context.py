@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from __future__ import annotations
 
@@ -29,6 +31,9 @@ from garlicsmtp.application.address_policy import (
 if TYPE_CHECKING:
     from garlicsmtp.core.engine.runtime import (
         Runtime,
+    )
+    from garlicsmtp.application.onion_presence_http_service import (
+        OnionPresenceHttpService,
     )
 
 from garlicsmtp.application.tor_monitor_service import (
@@ -85,5 +90,6 @@ class ApplicationContext:
     onion_service: OnionServiceManager | None
     verifier: Ed25519MessageVerifier | None = None
     address_policy: AddressPolicy | None = None
+    onion_presence_http_service: OnionPresenceHttpService | None = None
 
     

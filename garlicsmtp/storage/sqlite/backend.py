@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from garlicsmtp.security.encrypted_sqlite import (
     connect_encrypted_sqlite,
@@ -227,7 +229,7 @@ class SQLiteMessageStoreBackend(
         self,
         mailbox: str,
     ) -> bool:
-        with self._lock:
+        with self._lock, self.connection:
             row = self.connection.execute(
                 """
                 SELECT 1
@@ -260,15 +262,13 @@ class SQLiteMessageStoreBackend(
                 ),
             )
 
-            self.connection.commit()
-
             return True
 
     def delete_mailbox(
         self,
         mailbox: str,
     ) -> bool:
-        with self._lock:
+        with self._lock, self.connection:
             row = self.connection.execute(
                 """
                 SELECT 1
@@ -305,16 +305,14 @@ class SQLiteMessageStoreBackend(
                 (mailbox,),
             )
 
-            self.connection.commit()
-
             return True
         
     def rename_mailbox(
-        self,   
+        self,
         source: str,
         destination: str,
     ) -> bool:
-        with self._lock:
+        with self._lock, self.connection:
             source_row = self.connection.execute(
                 """
                 SELECT 1
@@ -374,8 +372,6 @@ class SQLiteMessageStoreBackend(
                     source,
                 ),
             )
-
-            self.connection.commit()
 
             return True
 
@@ -593,7 +589,7 @@ class SQLiteMessageStoreBackend(
         internal_date = datetime.now(UTC)
         flags = set()
 
-        with self._lock:
+        with self._lock, self.connection:
             self._ensure_mailbox(
                 mailbox
             )
@@ -626,8 +622,6 @@ class SQLiteMessageStoreBackend(
                 ),
             )
 
-            self.connection.commit()
-
         return MessageEntry(
             id=message_id,
             mailbox=mailbox,
@@ -649,7 +643,7 @@ class SQLiteMessageStoreBackend(
         stored_flags = set(flags)
         created = datetime.now(UTC)
 
-        with self._lock:
+        with self._lock, self.connection:
             self._ensure_mailbox(
                 mailbox
             )
@@ -684,8 +678,6 @@ class SQLiteMessageStoreBackend(
                     created.isoformat(),
                 ),
             )
-
-            self.connection.commit()
 
         return MessageEntry(
             id=message_id,
@@ -890,7 +882,7 @@ class SQLiteMessageStoreBackend(
 
         copied_id = str(uuid4())
 
-        with self._lock:
+        with self._lock, self.connection:
             self._ensure_mailbox(   
                 destination_mailbox
             )
@@ -925,8 +917,6 @@ class SQLiteMessageStoreBackend(
                     source.internal_date.isoformat(),
                 ),
             )
-
-            self.connection.commit()
 
         return MessageEntry(
             id=copied_id,

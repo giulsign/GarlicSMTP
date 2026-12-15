@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from garlicsmtp.imap.fetch import (
     IMAPFetchError,
@@ -669,10 +671,15 @@ class IMAPProtocol:
 
         username, password = command.arguments
 
-        if not self.authenticator.authenticate(
-            username,
-            password,
-        ):
+        try:
+            authenticated = self.authenticator.authenticate(
+                username,
+                password,
+            )
+        except (OSError, ValueError):
+            authenticated = False
+
+        if not authenticated:
             return [
                 IMAPReply.tagged(
                     command.tag,

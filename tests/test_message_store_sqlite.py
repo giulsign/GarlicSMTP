@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from garlicsmtp.storage.sqlite import (
     SQLiteMessageStoreBackend,
@@ -11,6 +13,9 @@ from garlicsmtp.security.encrypted_sqlite import (
 )
 import json
 import sqlite3
+
+import pytest
+from sqlcipher3 import dbapi2 as sqlcipher
 from garlicsmtp.storage.serializer import (
     MessageSerializer,
 )
@@ -1231,6 +1236,141 @@ def test_sqlite_store_persists_mailbox_rename(
         second_backend.close()
 
 
+@pytest.mark.parametrize(
+    "operation",
+    [
+        "delete",
+        "rename",
+    ],
+)
+def test_sqlite_store_rolls_back_failed_mailbox_operation(
+    tmp_path,
+    message,
+    dek,
+    operation,
+):
+    database = tmp_path / "mailboxes.db"
+
+    backend = SQLiteMessageStoreBackend(
+        database,
+        dek=dek,
+    )
+
+    try:
+        entry = backend.save_entry(
+            "Archive",
+            message,
+        )
+
+        assert backend.subscribe_mailbox(
+            "Archive"
+        ) is True
+
+        if operation == "delete":
+            backend.connection.execute(
+                """
+                CREATE TEMP TRIGGER fail_mailbox_delete
+                BEFORE DELETE ON messages
+                BEGIN
+                    SELECT RAISE(
+                        ABORT,
+                        'injected mailbox failure'
+                    );
+                END
+                """
+            )
+
+        else:
+            backend.connection.execute(
+                """
+                CREATE TEMP TRIGGER fail_mailbox_rename
+                BEFORE UPDATE OF mailbox ON messages
+                BEGIN
+                    SELECT RAISE(
+                        ABORT,
+                        'injected mailbox failure'
+                    );
+                END
+                """
+            )
+
+        backend.connection.commit()
+
+        with pytest.raises(
+            sqlcipher.IntegrityError,
+            match="injected mailbox failure",
+        ):
+            if operation == "delete":
+                backend.delete_mailbox(
+                    "Archive"
+                )
+            else:
+                backend.rename_mailbox(
+                    "Archive",
+                    "Old",
+                )
+
+        assert backend.create_mailbox(
+            "Independent"
+        ) is True
+
+        assert backend.list_mailboxes() == [
+            "Archive",
+            "Independent",
+        ]
+
+        assert backend.list_subscribed_mailboxes() == [
+            "Archive",
+        ]
+
+        entries = backend.list_entries(
+            "Archive"
+        )
+
+        assert len(entries) == 1
+        assert entries[0].id == entry.id
+        assert entries[0].uid == entry.uid
+
+        assert backend.list_entries(
+            "Old"
+        ) == []
+
+        assert not backend.connection.in_transaction
+
+    finally:
+        backend.close()
+
+    restored_backend = SQLiteMessageStoreBackend(
+        database,
+        dek=dek,
+    )
+
+    try:
+        assert restored_backend.list_mailboxes() == [
+            "Archive",
+            "Independent",
+        ]
+
+        assert restored_backend.list_subscribed_mailboxes() == [
+            "Archive",
+        ]
+
+        entries = restored_backend.list_entries(
+            "Archive"
+        )
+
+        assert len(entries) == 1
+        assert entries[0].id == entry.id
+        assert entries[0].uid == entry.uid
+
+        assert restored_backend.list_entries(
+            "Old"
+        ) == []
+
+    finally:
+        restored_backend.close()
+
+
 def test_sqlite_store_manages_subscriptions(
     tmp_path,
     dek,
@@ -1267,6 +1407,166 @@ def test_sqlite_store_manages_subscriptions(
 
     finally:
         backend.close()
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        "create",
+        "save",
+        "append",
+        "copy",
+    ],
+)
+def test_sqlite_store_rolls_back_failed_creation_operation(
+    tmp_path,
+    message,
+    dek,
+    operation,
+):
+    database = tmp_path / "mailboxes.db"
+
+    backend = SQLiteMessageStoreBackend(
+        database,
+        dek=dek,
+    )
+
+    try:
+        source = backend.save_entry(
+            "Source",
+            message,
+        )
+
+        expected_uid_validity = (
+            backend.connection.execute(
+                """
+                SELECT value
+                FROM storage_metadata
+                WHERE key = 'next_uid_validity'
+                """
+            ).fetchone()[0]
+        )
+
+        if operation == "create":
+            backend.connection.execute(
+                """
+                CREATE TEMP TRIGGER fail_mailbox_creation
+                BEFORE INSERT ON mailboxes
+                WHEN NEW.name = 'Destination'
+                BEGIN
+                    SELECT RAISE(
+                        ABORT,
+                        'injected creation failure'
+                    );
+                END
+                """
+            )
+
+        else:
+            backend.connection.execute(
+                """
+                CREATE TEMP TRIGGER fail_message_creation
+                BEFORE INSERT ON messages
+                WHEN NEW.mailbox = 'Destination'
+                BEGIN
+                    SELECT RAISE(
+                        ABORT,
+                        'injected creation failure'
+                    );
+                END
+                """
+            )
+
+        backend.connection.commit()
+
+        with pytest.raises(
+            sqlcipher.IntegrityError,
+            match="injected creation failure",
+        ):
+            if operation == "create":
+                backend.create_mailbox(
+                    "Destination"
+                )
+
+            elif operation == "save":
+                backend.save_entry(
+                    "Destination",
+                    message,
+                )
+
+            elif operation == "append":
+                backend.append_entry(
+                    "Destination",
+                    message,
+                    flags=set(),
+                    internal_date=datetime.now(UTC),
+                )
+
+            else:
+                backend.copy_entry(
+                    "Source",
+                    source.id,
+                    "Destination",
+                )
+
+        transaction_pending = (
+            backend.connection.in_transaction
+        )
+
+        assert backend.create_mailbox(
+            "Independent"
+        ) is True
+
+        assert backend.list_mailboxes() == [
+            "Independent",
+            "Source",
+        ]
+
+        assert backend.get_uid_validity(
+            "Independent"
+        ) == expected_uid_validity
+
+        assert backend.list_entries(
+            "Destination"
+        ) == []
+
+        assert backend.get_entry(
+            "Source",
+            source.id,
+        ) is not None
+
+        assert not transaction_pending
+        assert not backend.connection.in_transaction
+
+    finally:
+        backend.close()
+
+    restored_backend = SQLiteMessageStoreBackend(
+        database,
+        dek=dek,
+    )
+
+    try:
+        assert restored_backend.list_mailboxes() == [
+            "Independent",
+            "Source",
+        ]
+
+        assert restored_backend.get_uid_validity(
+            "Independent"
+        ) == expected_uid_validity
+
+        assert restored_backend.list_entries(
+            "Destination"
+        ) == []
+
+        assert restored_backend.get_entry(
+            "Source",
+            source.id,
+        ) is not None
+
+    finally:
+        restored_backend.close()
 
 
 def test_sqlite_store_persists_subscriptions(

@@ -1,43 +1,84 @@
-# GarlicSMTP — Legal Notices
+GarlicSMTP — Legal Notices
 
-Copyright © 2026 Giuliano Signorelli
+Copyright (c) 2026 Giuliano Signorelli
 GarlicSMTP Project
+https://github.com/giulsign/GarlicSMTP
 
-## Project license
+1. Project license
 
-GarlicSMTP is source-available software. The original GarlicSMTP software is made available under the **PolyForm Noncommercial License 1.0.0**, subject to its terms and conditions.
+Beginning with Alpha v0.1.5, the original GarlicSMTP software is licensed
+under the GNU Affero General Public License, version 3
+(AGPL-3.0-only), with the additional attribution terms identified below.
+The project also offers the possibility of separate commercial licensing.
+The applicable LICENSE and any valid additional terms govern the public
+license. This notice does not itself grant a separate commercial license.
 
-The authoritative license text is provided in the `LICENSE` file distributed with GarlicSMTP. This notice is informational and does not replace, amend, or expand that license.
+2. Open-source and alternative commercial licensing
 
-## Noncommercial and other uses
+Commercial and noncommercial use are permitted under the AGPL, subject to
+its terms. No royalty or separate commercial agreement is required merely
+because use is commercial. Where an intended use requires permissions
+beyond those available under the public license, a separate written
+agreement may be negotiated with the relevant rights holder.
 
-You may use, study, modify, and distribute the original GarlicSMTP software only to the extent permitted by the applicable license. Whether a particular activity is permitted must be determined from the actual PolyForm Noncommercial License 1.0.0 terms, not from this summary.
+Copyright and licensing contact:
+Giuliano Signorelli — GarlicSMTP Project
+Licensing inquiries may be submitted through the official repository.
 
-Activities outside the permissions of that license require a separate authorization from the relevant rights holder. Separate commercial licensing may be available by written agreement; this notice itself grants no additional rights.
+3. Additional attribution terms under AGPL section 7
 
-**Copyright holder and commercial licensing contact:**
-Giuliano Signorelli
-GarlicSMTP Project
-giulisign@gmail.com
+For original GarlicSMTP material to which the copyright holder expressly
+applies these terms, the following additional terms apply under
+sections 7(b) and 7(c) of the AGPL:
 
-Licensing inquiries may also be made through the official GarlicSMTP repository.
+(a) Preserve the applicable copyright notices and the following reasonable
+attribution in copies of the covered material that are conveyed, including
+modified versions and covered portions incorporated into other works:
 
-## Third-party software
+    Includes material from the GarlicSMTP Project.
+    Copyright (c) 2026 Giuliano Signorelli.
+    https://github.com/giulsign/GarlicSMTP
 
-GarlicSMTP uses or may be distributed alongside third-party components. Such components remain subject to their own applicable licenses, copyright notices, attribution requirements, and other conditions. The PolyForm Noncommercial License 1.0.0 does not replace or relicense third-party software.
+The attribution may be preserved in the relevant source notices or in an
+accompanying legal notices file identifying the covered material. Where
+an interactive interface displays Appropriate Legal Notices under the
+AGPL, preserve this attribution within those notices.
 
-A separate commercial license for original GarlicSMTP code does not, by itself, grant rights to third-party components or waive their license obligations.
+(b) Do not misrepresent the origin of the covered material. Modified
+versions must be marked in reasonable ways as different from the original.
 
-See `THIRD_PARTY_LICENSES.md` and any license or notice files accompanying the particular distribution. That document is an inventory and attribution aid, not a substitute for the authoritative third-party licenses.
+These terms do not require advertising, endorsement, a project logo,
+payment, or the creation of a new graphical interface. They do not extend
+copyright protection to unprotected ideas, facts or independently created
+material, or restrict rights granted by applicable law. They apply only
+within the scope permitted by AGPL section 7.
 
-## Project name and trademarks
+4. Third-party software
 
-No trademark, service mark, logo, or branding rights are granted by this notice or by a copyright license for GarlicSMTP, except as expressly agreed in writing or provided by applicable law.
+Third-party components retain their applicable licenses, copyright notices,
+attribution requirements and other conditions. Neither the AGPL license
+for original GarlicSMTP material nor an alternative commercial agreement
+relicenses third-party components or waives their obligations.
 
-## Warranty and liability
+See THIRD_PARTY_LICENSES.md and the license and notice files accompanying
+the particular distribution. The inventory is not a substitute for the
+applicable third-party license texts.
 
-GarlicSMTP is provided subject to the warranty disclaimers and liability limitations of its applicable license. This notice creates no additional warranty, security guarantee, or undertaking.
+5. Project name and branding
 
-## Release context
+No trademark, service mark, logo or branding rights are granted by this
+notice, except as expressly agreed in writing or provided by applicable
+law. Accurate attribution does not imply endorsement or affiliation.
 
-This notice applies to GarlicSMTP `0.1.2a0`, identified by the Git tag `v0.1.2-alpha`. The maintainer has confirmed that the project and application version declarations are aligned and that the tag is present on GitHub. The presence of the Git tag does not, by itself, establish that a GitHub Release or downloadable release artifacts have been published or validated. The legal terms remain those of the applicable license, independently of the software version.
+6. Warranty and liability
+
+GarlicSMTP is provided subject to the warranty disclaimers and liability
+limitations of the applicable license. This notice creates no additional
+warranty, security guarantee or undertaking.
+
+7. Release context
+
+Applicable to GarlicSMTP Alpha v0.1.5 (package version 0.1.5a0).
+Earlier releases retain the licensing terms under which they were made
+available. This notice does not establish that the new release has been
+published or that its artifacts have been validated.

@@ -1,11 +1,16 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import pytest
 import base64
 
+from cryptography.hazmat.primitives.asymmetric.x25519 import (
+    X25519PublicKey,
+)
 from cryptography.hazmat.primitives.asymmetric.x25519 import (
     X25519PrivateKey,
 )
@@ -798,3 +803,239 @@ def test_message_decryptor_rejects_invalid_ephemeral_key_length(
             encrypted,
             recipient_private_key,
         )
+
+
+@pytest.mark.parametrize("size", [0, 1, 15])
+def test_message_decryptor_rejects_short_ciphertext_before_exchange(
+    message,
+    size,
+):
+    recipient_private_key = X25519PrivateKey.generate()
+
+    encrypted = MessageEncryptor().encrypt(
+        message,
+        recipient_private_key.public_key(),
+    )
+
+    encrypted.body = base64.b64encode(
+        b"\x00" * size
+    ).decode("ascii")
+
+    class ForbiddenExchange:
+        def exchange(self, public_key):
+            pytest.fail(
+                "Invalid ciphertext must be rejected "
+                "before key exchange"
+            )
+
+    with pytest.raises(
+        ValueError,
+        match="invalid ciphertext length",
+    ):
+        MessageDecryptor().decrypt(
+            encrypted,
+            ForbiddenExchange(),
+        )
+
+
+def test_message_encryptor_uses_fresh_ephemeral_key_and_nonce(
+    message,
+):
+    recipient = X25519PrivateKey.generate()
+    encryptor = MessageEncryptor()
+
+    first = encryptor.encrypt(
+        message,
+        recipient.public_key(),
+    )
+
+    second = encryptor.encrypt(
+        message,
+        recipient.public_key(),
+    )
+
+    first_fields = dict(
+        part.strip().split("=", 1)
+        for part in first.headers.get(
+            ENCRYPTION_HEADER
+        ).split(";")
+    )
+
+    second_fields = dict(
+        part.strip().split("=", 1)
+        for part in second.headers.get(
+            ENCRYPTION_HEADER
+        ).split(";")
+    )
+
+    first_key = base64.b64decode(
+        first_fields["key"], validate=True
+    )
+    second_key = base64.b64decode(
+        second_fields["key"], validate=True
+    )
+
+    first_nonce = base64.b64decode(
+        first_fields["nonce"], validate=True
+    )
+    second_nonce = base64.b64decode(
+        second_fields["nonce"], validate=True
+    )
+
+    assert len(first_key) == len(second_key) == 32
+    assert len(first_nonce) == len(second_nonce) == 12
+
+    assert first_key != second_key
+    assert first_nonce != second_nonce
+    assert first.body != second.body
+
+    for encrypted in (first, second):
+        decrypted = MessageDecryptor().decrypt(
+            encrypted,
+            recipient,
+        )
+
+        assert decrypted.body == message.body
+        assert decrypted.headers.fields == message.headers.fields
+
+
+@pytest.mark.parametrize("field", ["key", "nonce"])
+def test_message_decryptor_rejects_changed_crypto_parameters(
+    message,
+    field,
+):
+    recipient = X25519PrivateKey.generate()
+
+    encrypted = MessageEncryptor().encrypt(
+        message,
+        recipient.public_key(),
+    )
+
+    fields = dict(
+        part.strip().split("=", 1)
+        for part in encrypted.headers.get(
+            ENCRYPTION_HEADER
+        ).split(";")
+    )
+
+    if field == "key":
+        replacement = (
+            X25519PrivateKey.generate()
+            .public_key()
+            .public_bytes_raw()
+        )
+    else:
+        replacement = bytearray(
+            base64.b64decode(fields["nonce"])
+        )
+        replacement[0] ^= 1
+        replacement = bytes(replacement)
+
+    fields[field] = base64.b64encode(
+        replacement
+    ).decode("ascii")
+
+    encrypted.headers.add(
+        ENCRYPTION_HEADER,
+        "; ".join(
+            f"{name}={value}"
+            for name, value in fields.items()
+        ),
+    )
+
+    with pytest.raises(InvalidTag):
+        MessageDecryptor().decrypt(
+            encrypted,
+            recipient,
+        )
+
+
+def test_message_encryptor_rejects_null_shared_secret(
+    message,
+):
+    invalid_public_key = (
+        X25519PublicKey.from_public_bytes(
+            bytes(32)
+        )
+    )
+
+    with pytest.raises(ValueError):
+        MessageEncryptor().encrypt(
+            message,
+            invalid_public_key,
+        )
+
+
+def test_message_decryptor_rejects_null_shared_secret(
+    message,
+):
+    recipient = X25519PrivateKey.generate()
+
+    encrypted = MessageEncryptor().encrypt(
+        message,
+        recipient.public_key(),
+    )
+
+    fields = dict(
+        part.strip().split("=", 1)
+        for part in encrypted.headers.get(
+            ENCRYPTION_HEADER
+        ).split(";")
+    )
+
+    fields["key"] = base64.b64encode(
+        bytes(32)
+    ).decode("ascii")
+
+    encrypted.headers.add(
+        ENCRYPTION_HEADER,
+        "; ".join(
+            f"{name}={value}"
+            for name, value in fields.items()
+        ),
+    )
+
+    with pytest.raises(ValueError):
+        MessageDecryptor().decrypt(
+            encrypted,
+            recipient,
+        )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b'{"headers":{"Subject":null},"body":"secret"}',
+        b'{"headers":{"Subject":123},"body":"secret"}',
+        b'{"headers":{"Subject":true},"body":"secret"}',
+        b'{"headers":{"Subject":[]},"body":"secret"}',
+        b'{"headers":{"Subject":{}},"body":"secret"}',
+    ],
+)
+def test_decrypted_payload_rejects_non_string_header_values(
+    payload,
+):
+    with pytest.raises(
+        ValueError,
+        match="invalid encrypted payload",
+    ):
+        _parse_payload(payload)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b'{"headers":{"Subject":"A","subject":"B"},"body":"secret"}',
+        b'{"headers":{"FROM":"A","From":"B"},"body":"secret"}',
+        b'{"headers":{"Subject":"A","Subject":"B"},"body":"secret"}',
+        b'{"headers":{},"body":"A","body":"B"}',
+    ],
+)
+def test_decrypted_payload_rejects_duplicate_fields(
+    payload,
+):
+    with pytest.raises(
+        ValueError,
+        match="invalid encrypted payload",
+    ):
+        _parse_payload(payload)

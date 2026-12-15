@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from garlicsmtp.core.pipeline.stage import PipelineStage
 from garlicsmtp.queue.stage import QueueStage
@@ -43,7 +45,10 @@ class DeliveryStage(PipelineStage):
             1,
         )
 
-        if domain in self.local_domains:
+        if any(
+            domain.casefold() == local_domain.casefold()
+            for local_domain in self.local_domains
+        ):
             entry = self.store.save_entry(
                 recipient,
                 message,
@@ -82,51 +87,56 @@ class DeliveryStage(PipelineStage):
             return context
 
         if (
-            self.encryptor is not None
-            and self.encryption_key_store
+            self.encryptor is None
+            or self.encryption_key_store is None
+        ):
+            context.accepted = False
+            context.reject_reason = (
+                "E2EE configuration unavailable"
+            )
+            return context
+
+        public_key_bytes = (
+            self.encryption_key_store.get(
+                domain
+            )
+        )
+
+        if (
+            public_key_bytes is None
+            and self.discover_encryption_key
             is not None
         ):
+            self.discover_encryption_key(
+                domain
+            )
+
             public_key_bytes = (
                 self.encryption_key_store.get(
                     domain
                 )
             )
 
-            if (
-                public_key_bytes is None
-                and self.discover_encryption_key
-                is not None
-            ):
-                self.discover_encryption_key(
-                    domain
-                )
-
-                public_key_bytes = (
-                    self.encryption_key_store.get(
-                        domain
-                    )
-                )
-
-            if public_key_bytes is None:
-                context.accepted = False
-                context.reject_reason = (
-                    "Encryption key unavailable"
-                )
-                return context
-
-            public_key = (
-                X25519PublicKey
-                .from_public_bytes(
-                    public_key_bytes
-                )
+        if public_key_bytes is None:
+            context.accepted = False
+            context.reject_reason = (
+                "Encryption key unavailable"
             )
+            return context
 
-            context.message = (
-                self.encryptor.encrypt(
-                    message,
-                    public_key,
-                )
+        public_key = (
+            X25519PublicKey
+            .from_public_bytes(
+                public_key_bytes
             )
+        )
+
+        context.message = (
+            self.encryptor.encrypt(
+                message,
+                public_key,
+            )
+        )
 
         return self.queue_stage.process(
             context

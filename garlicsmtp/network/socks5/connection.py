@@ -1,8 +1,11 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
+import ipaddress
 import socket
 
 from garlicsmtp.network.socks5.exceptions import Socks5ConnectionError
@@ -17,17 +20,60 @@ class Socks5Connection:
         proxy_port: int = 9050,
         timeout: float = 30.0,
     ):
+        self._validate_proxy_host(proxy_host)
+        self._validate_proxy_port(proxy_port)
+
         self.proxy_host = proxy_host
         self.proxy_port = proxy_port
         self.timeout = timeout
         self.socket = None
 
+    @staticmethod
+    def _validate_proxy_host(host: str) -> None:
+        if not isinstance(host, str):
+            raise ValueError(
+                "SOCKS5 proxy host must be "
+                "an explicit loopback IP address"
+            )
+
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError as exc:
+            raise ValueError(
+                "SOCKS5 proxy host must be "
+                "an explicit loopback IP address"
+            ) from exc
+
+        if not address.is_loopback:
+            raise ValueError(
+                "SOCKS5 proxy endpoint must "
+                "use a loopback address"
+            )
+
+    @staticmethod
+    def _validate_proxy_port(port: int) -> None:
+        if not isinstance(port, int) or isinstance(port, bool):
+            raise TypeError(
+                "SOCKS5 proxy port must be an integer"
+            )
+
+        if not 1 <= port <= 65535:
+            raise ValueError(
+                "SOCKS5 proxy port must be "
+                "between 1 and 65535"
+            )
+
     def connect(self) -> None:
         self.close()
+        proxy_host = self.proxy_host
+        proxy_port = self.proxy_port
+
+        self._validate_proxy_host(proxy_host)
+        self._validate_proxy_port(proxy_port)
 
         try:
             self.socket = socket.create_connection(
-                (self.proxy_host, self.proxy_port),
+                (proxy_host, proxy_port),
                 timeout=self.timeout,
             )
         except OSError as exc:

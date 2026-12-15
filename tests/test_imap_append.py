@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import re
 from datetime import timedelta
@@ -487,4 +489,69 @@ def test_append_parser_rejects_malformed_second_item():
                 '{5} '
                 'unexpected {7}'
             )
+        )
+
+
+import pytest
+
+
+@pytest.mark.parametrize(
+    "size",
+    [
+        2_097_153,
+        10_000_000,
+        999_999_999,
+    ],
+)
+def test_append_parser_rejects_oversized_literal(size):
+    with pytest.raises(
+        IMAPAppendError,
+        match="literal size limit",
+    ):
+        IMAPAppendParser.parse(
+            f"A1 APPEND INBOX {{{size}}}"
+        )
+
+
+def test_append_parser_accepts_literal_at_limit():
+    request = IMAPAppendParser.parse(
+        "A1 APPEND INBOX {2097152}"
+    )
+
+    assert request.literal_size == 2_097_152
+
+
+def test_multiappend_rejects_cumulative_literal_limit():
+    with pytest.raises(
+        IMAPAppendError,
+        match="literal size limit",
+    ):
+        IMAPAppendParser.parse(
+            "A1 APPEND INBOX {1500000} {600000}"
+        )
+
+
+def test_multiappend_accepts_cumulative_literal_at_limit():
+    request = IMAPAppendParser.parse(
+        "A1 APPEND INBOX {1048576} {1048576}"
+    )
+
+    assert sum(
+        item.literal_size
+        for item in request.items
+    ) == 2_097_152
+
+
+@pytest.mark.parametrize("suffix", ["", "+"])
+def test_append_parser_rejects_extremely_long_literal_size(
+    suffix,
+):
+    size = "9" * 5000
+
+    with pytest.raises(
+        IMAPAppendError,
+        match="literal size limit",
+    ):
+        IMAPAppendParser.parse(
+            f"A1 APPEND INBOX {{{size}{suffix}}}"
         )

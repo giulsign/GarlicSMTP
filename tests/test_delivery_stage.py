@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import pytest
 
@@ -72,10 +74,37 @@ def test_delivery_stage_stores_local_message(
 def test_delivery_stage_queues_remote_message(
     message,
 ):
+    from cryptography.hazmat.primitives.asymmetric.x25519 import (
+        X25519PrivateKey,
+    )
+    from garlicsmtp.security.encryption_key_store import (
+        MemoryEncryptionKeyStore,
+    )
+    from garlicsmtp.security.encryptor import (
+        ENCRYPTION_HEADER,
+        MessageEncryptor,
+    )
+    from garlicsmtp.security.decryptor import (
+        MessageDecryptor,
+    )
+
+    host = "a" * 56 + ".onion"
+    recipient = f"bob@{host}"
 
     message.envelope.recipients = [
-        "bob@remote.onion"
+        recipient
     ]
+
+    message.body = "REMOTE-MESSAGE-SENTINEL"
+
+    private_key = X25519PrivateKey.generate()
+
+    key_store = MemoryEncryptionKeyStore()
+
+    key_store.remember(
+        host,
+        private_key.public_key().public_bytes_raw(),
+    )
 
     store = MessageStore()
 
@@ -87,6 +116,8 @@ def test_delivery_stage_queues_remote_message(
         local_domains={
             "example.onion",
         },
+        encryptor=MessageEncryptor(),
+        encryption_key_store=key_store,
     )
 
     context = PipelineContext(
@@ -95,11 +126,103 @@ def test_delivery_stage_queues_remote_message(
 
     stage.process(context)
 
+    assert context.accepted is True
     assert queue.size() == 1
 
     assert store.list_messages(
-        "bob@remote.onion"
+        recipient
     ) == []
+
+    item = queue.dequeue()
+
+    assert item.message is not message
+
+    assert (
+        item.message.headers.get(
+            ENCRYPTION_HEADER
+        )
+        is not None
+    )
+
+    assert message.body not in item.message.body
+
+    decrypted = MessageDecryptor().decrypt(
+        item.message,
+        private_key,
+    )
+
+    assert decrypted.body == message.body
+
+    assert decrypted.envelope.recipients == [
+        recipient
+    ]
+
+
+@pytest.mark.parametrize(
+    "uppercase_domain",
+    [False, True],
+)
+def test_delivery_stage_keeps_authorized_local_recipient_out_of_queue(
+    message,
+    uppercase_domain,
+):
+    from cryptography.hazmat.primitives.asymmetric.x25519 import (
+        X25519PrivateKey,
+    )
+    from garlicsmtp.application.address_policy import (
+        AddressPolicy,
+    )
+    from garlicsmtp.security.encryption_key_store import (
+        MemoryEncryptionKeyStore,
+    )
+    from garlicsmtp.security.encryptor import (
+        MessageEncryptor,
+    )
+
+    hostname = "a" * 56 + ".onion"
+
+    recipient_domain = (
+        hostname.upper()
+        if uppercase_domain
+        else hostname
+    )
+
+    recipient = f"garlicsmtp@{recipient_domain}"
+
+    policy = AddressPolicy()
+    policy.set_local_hostname(hostname)
+
+    assert policy.allows_incoming_recipient(recipient)
+
+    message.envelope.recipients = [recipient]
+
+    private_key = X25519PrivateKey.generate()
+
+    key_store = MemoryEncryptionKeyStore()
+
+    key_store.remember(
+        hostname,
+        private_key.public_key().public_bytes_raw(),
+    )
+
+    store = MessageStore()
+    queue = QueueManager()
+
+    stage = DeliveryStage(
+        store=store,
+        queue_stage=QueueStage(queue),
+        local_domains={hostname},
+        encryptor=MessageEncryptor(),
+        encryption_key_store=key_store,
+    )
+
+    context = PipelineContext(
+        message=message,
+    )
+
+    stage.process(context)
+
+    assert queue.size() == 0
 
 
 def test_delivery_stage_preserves_verification_status(

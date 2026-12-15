@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import base64
 import pytest
@@ -226,3 +228,33 @@ def test_message_signer_detects_modified_body():
             signature,
             canonical,
         )
+
+
+def test_message_signer_rejects_ambiguous_headers(
+    message,
+):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey,
+    )
+    from garlicsmtp.security.signer import (
+        MessageSigner,
+    )
+    from garlicsmtp.security.signature_header import (
+        SIGNATURE_HEADER,
+    )
+
+    message.headers.fields = {
+        "Subject": "value A",
+        "subject": "value B",
+    }
+
+    signer = MessageSigner(
+        Ed25519PrivateKey.generate()
+    )
+
+    with pytest.raises(ValueError):
+        signer.sign(message)
+
+    assert message.headers.get(
+        SIGNATURE_HEADER
+    ) is None

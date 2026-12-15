@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from dataclasses import dataclass
 
@@ -259,6 +261,17 @@ class ApplicationViewModel:
         )
 
         return self._status
+
+    def configure_onion_website(
+        self,
+        *,
+        enabled: bool,
+        index_path: str | None,
+    ) -> None:
+        self.controller.configure_onion_website(
+            enabled=enabled,
+            index_path=index_path,
+        )
 
     def retry_pending(
         self,

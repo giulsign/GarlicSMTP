@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import pytest
 
@@ -314,3 +316,133 @@ def test_parser_limits_data_lines():
                 "250 OK",
             )
         )
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        (
+            "250-1234567890",
+            "250-1234567890",
+            "250 OK",
+        ),
+        (
+            "250+data=",
+            "12345678901234567890",
+            ".",
+            "250 OK",
+        ),
+        (
+            "250+a=",
+            "1234",
+            ".",
+            "250+b=",
+            "1234",
+            ".",
+            "250 OK",
+        ),
+    ],
+)
+def test_parser_rejects_oversized_cumulative_reply(
+    lines,
+):
+    parser = TorReplyParser(
+        max_reply_bytes=32,
+    )
+
+    with pytest.raises(TorControlProtocolError):
+        parser.parse(
+            line_reader(*lines)
+        )
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ("250 OK",),
+        ("250-é", "250 OK"),
+        ("250+data=", "", ".", "250 OK"),
+        ("250+data=", "..", ".", "250 OK"),
+    ],
+)
+def test_parser_accepts_exact_cumulative_limit(
+    lines,
+):
+    reply_size = sum(
+        len(line.encode("utf-8")) + 2
+        for line in lines
+    )
+
+    parser = TorReplyParser(
+        max_reply_bytes=reply_size,
+    )
+
+    reply = parser.parse(
+        line_reader(*lines)
+    )
+
+    assert reply.successful is True
+
+    parser = TorReplyParser(
+        max_reply_bytes=reply_size - 1,
+    )
+
+    with pytest.raises(TorControlProtocolError):
+        parser.parse(
+            line_reader(*lines)
+        )
+
+
+def test_parser_resets_cumulative_limit_between_replies():
+    parser = TorReplyParser(
+        max_reply_bytes=8,
+    )
+
+    for _ in range(3):
+        reply = parser.parse(
+            line_reader("250 OK")
+        )
+
+        assert reply.successful is True
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        True,
+        False,
+        None,
+        "8388608",
+        8.5,
+    ],
+)
+def test_parser_rejects_invalid_reply_byte_limit_type(
+    value,
+):
+    with pytest.raises(TypeError):
+        TorReplyParser(
+            max_reply_bytes=value,
+        )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        0,
+        -1,
+        -8388608,
+    ],
+)
+def test_parser_rejects_nonpositive_reply_byte_limit(
+    value,
+):
+    with pytest.raises(ValueError):
+        TorReplyParser(
+            max_reply_bytes=value,
+        )
+
+
+def test_parser_default_reply_byte_limit():
+    parser = TorReplyParser()
+
+    assert parser.max_reply_bytes == 8 * 1024 * 1024

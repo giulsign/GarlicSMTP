@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import pytest
 from garlicsmtp.queue.factory import QueueFactory
@@ -16,6 +18,9 @@ from garlicsmtp.exceptions import (
 from garlicsmtp.security.encryption_key_store import (
     MemoryEncryptionKeyStore,
 )
+from garlicsmtp.queue.manager import QueueManager
+from garlicsmtp.queue.worker import QueueWorker
+from garlicsmtp.transport.manager import TransportManager
 
 
 class FakeConnection:
@@ -51,7 +56,7 @@ class FakeSMTPClient:
         self,
         e2ee_capability=(
             "v=1; alg=x25519; "
-            "key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+            "key=CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
         ),
     ):
         self.delivered = []
@@ -153,7 +158,7 @@ def test_onion_transport_reports_discovered_e2ee_capability(
 
     assert capability.serialize() == (
         "v=1; alg=x25519; "
-        "key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        "key=CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
     )
 
 class ScriptedSocket:
@@ -403,7 +408,7 @@ def test_onion_transport_reports_parsed_e2ee_capability(
 
     assert capability.serialize() == (
         "v=1; alg=x25519; "
-        "key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        "key=CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
     )
 
 
@@ -482,7 +487,7 @@ def test_onion_transport_discovered_key_can_be_pinned(
     assert transport.deliver(item) is True
 
     assert store.get(host) == (
-        b"\x00" * 32
+        b"\x09" + bytes(31)
     )
 
 
@@ -508,7 +513,7 @@ def test_onion_transport_treats_e2ee_key_change_as_temporary_error(
     smtp_client = FakeSMTPClient(
         e2ee_capability=(
             "v=1; alg=x25519; "
-            "key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+            "key=CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
         )
     )
 
@@ -556,7 +561,7 @@ def test_onion_transport_discovers_e2ee_before_delivering(
 
             self.e2ee_capability = (
                 "v=1; alg=x25519; "
-                "key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                "key=CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
             )
 
             return self.e2ee_capability
@@ -609,7 +614,7 @@ def test_onion_transport_rejects_changed_key_before_smtp_envelope(
             "250-mail.hidden\r\n"
             "250 GARLICSMTP-E2EE "
             "v=1; alg=x25519; "
-            "key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\r\n"
+            "key=CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\r\n"
         ).encode("ascii")
     )
 
@@ -693,7 +698,7 @@ def test_onion_transport_can_discover_e2ee_without_delivering(
 
     assert capability.serialize() == (
         "v=1; alg=x25519; "
-        "key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        "key=CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
     )
 
     assert len(discovered) == 1
@@ -758,3 +763,450 @@ def test_onion_transport_deliver_uses_discovery_before_delivery(
         "discover",
         "deliver",
     ]
+
+
+@pytest.mark.parametrize(
+    "operation",
+    ["deliver", "discover"],
+)
+def test_onion_transport_aborts_on_key_persistence_failure(
+    message,
+    tmp_path,
+    monkeypatch,
+    operation,
+):
+    from garlicsmtp.security import encryption_key_store
+    from garlicsmtp.security.encryption_key_store import (
+        FileEncryptionKeyStore,
+    )
+
+    host = "a" * 56 + ".onion"
+
+    message.envelope.recipients = [
+        f"bob@{host}"
+    ]
+
+    path = tmp_path / "keys.json"
+    store = FileEncryptionKeyStore(path)
+
+    socks = FakeSocksClient()
+    smtp = FakeSMTPClient()
+
+    def fail_replace(*args, **kwargs):
+        raise OSError(
+            "simulated key persistence failure"
+        )
+
+    monkeypatch.setattr(
+        encryption_key_store.os,
+        "replace",
+        fail_replace,
+    )
+
+    def remember_capability(hostname, capability):
+        store.remember(
+            hostname,
+            capability.public_key.public_bytes_raw(),
+        )
+
+    transport = OnionTransport(
+        socks_client=socks,
+        smtp_client_factory=lambda connection: smtp,
+        e2ee_capability_callback=remember_capability,
+    )
+
+    with pytest.raises(TemporaryDeliveryError):
+        if operation == "deliver":
+            transport.deliver(
+                QueueFactory.create(message)
+            )
+        else:
+            transport.discover_e2ee_capability(host)
+
+    assert smtp.delivered == []
+    assert socks.connection.closed is True
+    assert store.get(host) is None
+    assert not path.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_onion_transport_preserves_ciphertext_without_capability(
+    message,
+    tmp_path,
+):
+    from cryptography.hazmat.primitives.asymmetric.x25519 import (
+        X25519PrivateKey,
+    )
+    from garlicsmtp.security.encryption_key_store import (
+        FileEncryptionKeyStore,
+    )
+    from garlicsmtp.security.encryptor import (
+        ENCRYPTION_HEADER,
+        MessageEncryptor,
+    )
+    from garlicsmtp.security.decryptor import (
+        MessageDecryptor,
+    )
+
+    host = "a" * 56 + ".onion"
+
+    message.envelope.recipients = [
+        f"bob@{host}"
+    ]
+
+    message.body = "CONFIDENTIAL-DOWNGRADE-SENTINEL"
+
+    private_key = X25519PrivateKey.generate()
+    public_key = private_key.public_key()
+    public_key_bytes = public_key.public_bytes_raw()
+
+    path = tmp_path / "keys.json"
+    store = FileEncryptionKeyStore(path)
+
+    store.remember(
+        host,
+        public_key_bytes,
+    )
+
+    original_store = path.read_bytes()
+
+    encrypted = MessageEncryptor().encrypt(
+        message,
+        public_key,
+    )
+
+    original_ciphertext = encrypted.body
+    original_headers = encrypted.headers.fields.copy()
+
+    socks = FakeSocksClient()
+
+    smtp = FakeSMTPClient(
+        e2ee_capability=None,
+    )
+
+    def remember_capability(hostname, capability):
+        pytest.fail(
+            "Missing capability must not update pinned key"
+        )
+
+    transport = OnionTransport(
+        socks_client=socks,
+        smtp_client_factory=lambda connection: smtp,
+        e2ee_capability_callback=remember_capability,
+    )
+
+    assert transport.deliver(
+        QueueFactory.create(encrypted)
+    ) is True
+
+    assert len(smtp.delivered) == 1
+
+    delivered = smtp.delivered[0]
+
+    assert delivered.body == original_ciphertext
+    assert delivered.headers.fields == original_headers
+
+    assert delivered.headers.get(
+        ENCRYPTION_HEADER
+    ) is not None
+
+    assert message.body not in delivered.body
+
+    assert store.get(host) == public_key_bytes
+    assert path.read_bytes() == original_store
+
+    assert FileEncryptionKeyStore(path).get(
+        host
+    ) == public_key_bytes
+
+    decrypted = MessageDecryptor().decrypt(
+        delivered,
+        private_key,
+    )
+
+    assert decrypted.body == message.body
+    assert decrypted.headers.fields == message.headers.fields
+
+    assert socks.connection.closed is True
+
+
+@pytest.mark.parametrize(
+    "operation",
+    ["discover", "deliver"],
+)
+@pytest.mark.parametrize(
+    "invalid_public_key",
+    [
+        bytes(32),
+        b"\x01" + bytes(31),
+    ],
+    ids=[
+        "zero-coordinate",
+        "one-coordinate",
+    ],
+)
+def test_onion_transport_rejects_unusable_key_before_persistence(
+    message,
+    tmp_path,
+    operation,
+    invalid_public_key,
+):
+    import base64
+
+    from cryptography.hazmat.primitives.asymmetric.x25519 import (
+        X25519PrivateKey,
+    )
+    from garlicsmtp.security.encryption_key_store import (
+        FileEncryptionKeyStore,
+    )
+
+    host = "a" * 56 + ".onion"
+
+    message.envelope.recipients = [
+        f"bob@{host}"
+    ]
+
+    path = tmp_path / "encryption-keys.json"
+    store = FileEncryptionKeyStore(path)
+
+    encoded_key = base64.b64encode(
+        invalid_public_key
+    ).decode("ascii")
+
+    socks = FakeSocksClient()
+    smtp = FakeSMTPClient(
+        e2ee_capability=(
+            "v=1; alg=x25519; "
+            f"key={encoded_key}"
+        )
+    )
+
+    def remember_capability(hostname, capability):
+        store.remember(
+            hostname,
+            capability.public_key.public_bytes_raw(),
+        )
+
+    transport = OnionTransport(
+        socks_client=socks,
+        smtp_client_factory=lambda connection: smtp,
+        e2ee_capability_callback=remember_capability,
+    )
+
+    with pytest.raises(
+        TemporaryDeliveryError,
+        match="Invalid E2EE capability",
+    ):
+        if operation == "discover":
+            transport.discover_e2ee_capability(host)
+        else:
+            transport.deliver(
+                QueueFactory.create(message)
+            )
+
+    assert store.get(host) is None
+    assert not path.exists()
+    assert list(tmp_path.iterdir()) == []
+    assert smtp.delivered == []
+    assert socks.connection.closed is True
+
+    valid_public_key = (
+        X25519PrivateKey.generate().public_key()
+    )
+
+    valid_key_bytes = (
+        valid_public_key.public_bytes_raw()
+    )
+
+    valid_socks = FakeSocksClient()
+    valid_smtp = FakeSMTPClient(
+        e2ee_capability=EncryptionCapability(
+            public_key=valid_public_key,
+        ).serialize()
+    )
+
+    valid_transport = OnionTransport(
+        socks_client=valid_socks,
+        smtp_client_factory=lambda connection: valid_smtp,
+        e2ee_capability_callback=remember_capability,
+    )
+
+    capability = (
+        valid_transport.discover_e2ee_capability(host)
+    )
+
+    assert capability is not None
+    assert store.get(host) == valid_key_bytes
+    assert path.is_file()
+
+    reloaded = FileEncryptionKeyStore(path)
+
+    assert reloaded.get(host) == valid_key_bytes
+    assert valid_smtp.delivered == []
+    assert valid_socks.connection.closed is True
+
+
+def test_onion_transport_enables_absolute_smtp_deadline(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        "garlicsmtp.network.text.connection.time.monotonic",
+        lambda: 1000.0,
+    )
+
+    socks = ScriptedSocksClient()
+
+    transport = OnionTransport(
+        socks_client=socks,
+    )
+
+    smtp_client = transport.smtp_client_factory(
+        socks.connection,
+    )
+
+    connection = smtp_client.connection
+
+    assert connection.max_session_duration == 300.0
+    assert connection._deadline == 1300.0
+    assert connection.timeout == 30.0
+    assert socks.connection.socket.timeout == 30.0
+
+
+@pytest.mark.parametrize(
+    "operation",
+    ["deliver", "discover"],
+)
+def test_onion_transport_handles_expired_smtp_deadline(
+    monkeypatch,
+    message,
+    operation,
+):
+    clock = [1000.0]
+
+    monkeypatch.setattr(
+        "garlicsmtp.network.text.connection.time.monotonic",
+        lambda: clock[0],
+    )
+
+    host = "a" * 56 + ".onion"
+
+    message.envelope.recipients = [
+        f"bob@{host}"
+    ]
+
+    item = QueueFactory.create(message)
+
+    socks = ScriptedSocksClient()
+    socket = socks.connection.socket
+
+    original_recv = socket.recv
+
+    def delayed_recv(size):
+        clock[0] += 300.0
+        return original_recv(size)
+
+    monkeypatch.setattr(
+        socket,
+        "recv",
+        delayed_recv,
+    )
+
+    transport = OnionTransport(
+        socks_client=socks,
+    )
+
+    with pytest.raises(
+        TemporaryDeliveryError,
+        match="session deadline exceeded",
+    ) as exc_info:
+        if operation == "deliver":
+            transport.deliver(item)
+        else:
+            transport.discover_e2ee_capability(host)
+
+    assert isinstance(
+        exc_info.value.__cause__,
+        TimeoutError,
+    )
+
+    assert socks.connection.closed is True
+    assert socket.closed is True
+    assert socket.sent == b""
+
+
+@pytest.mark.parametrize(
+    "quit_reply",
+    [
+        b"221 bye\r\n",
+        b"500 QUIT failed\r\n",
+        b"",
+    ],
+    ids=[
+        "normal-quit",
+        "rejected-quit",
+        "disconnected-before-quit-reply",
+    ],
+)
+def test_queue_worker_acknowledges_accepted_onion_delivery(
+    message,
+    quit_reply,
+):
+    host = "a" * 56 + ".onion"
+
+    message.envelope.recipients = [
+        f"bob@{host}",
+        f"carol@{host}",
+    ]
+
+    item = QueueFactory.create(message)
+
+    queue = QueueManager()
+    queue.enqueue(item)
+
+    socks = ScriptedSocksClient()
+
+    socks.connection.socket.responses = bytearray(
+        b"220 mail.hidden ready\r\n"
+        b"250 mail.hidden\r\n"
+        b"250 sender accepted\r\n"
+        b"250 recipient accepted\r\n"
+        b"250 recipient accepted\r\n"
+        b"354 end with dot\r\n"
+        b"250 message accepted\r\n"
+        + quit_reply
+    )
+
+    transport = OnionTransport(
+        socks_client=socks,
+    )
+
+    manager = TransportManager(
+        default_transport=transport,
+    )
+
+    worker = QueueWorker(
+        queue,
+        manager,
+    )
+
+    assert queue.size() == 1
+
+    assert worker.process() is True
+
+    assert queue.size() == 0
+    assert queue.peek() is None
+
+    assert worker.process() is False
+
+    assert socks.connected == [
+        (host, 25),
+    ]
+
+    assert bytes(
+        socks.connection.socket.sent
+    ).endswith(
+        b"\r\n.\r\nQUIT\r\n"
+    )
+
+    assert socks.connection.closed is True
+    assert socks.connection.socket.closed is True

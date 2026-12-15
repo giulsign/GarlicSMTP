@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from garlicsmtp.imap import (
     IMAPProtocol,
@@ -11772,3 +11774,111 @@ def test_imap_capability_advertises_idle():
     )
 
     assert "IDLE" in replies[0]
+
+
+def test_imap_login_can_recover_after_failed_attempt():
+    protocol = IMAPProtocol(
+        authenticator=MemoryAuthenticator(
+            {"alice": "secret"}
+        ),
+    )
+
+    assert serialize(
+        protocol.execute("A001 LOGIN alice wrong")
+    ) == [
+        "A001 NO Authentication failed\r\n"
+    ]
+
+    assert protocol.session.state is (
+        IMAPSessionState.NOT_AUTHENTICATED
+    )
+    assert protocol.session.username is None
+    assert protocol.session.selected_mailbox is None
+
+    assert serialize(
+        protocol.execute("A002 LOGIN alice secret")
+    ) == [
+        "A002 OK LOGIN completed\r\n"
+    ]
+
+    assert protocol.session.state is (
+        IMAPSessionState.AUTHENTICATED
+    )
+    assert protocol.session.username == "alice"
+
+
+def test_imap_authentication_isolated_between_protocols():
+    authenticator = MemoryAuthenticator(
+        {"alice": "secret"}
+    )
+
+    first = IMAPProtocol(
+        authenticator=authenticator,
+    )
+
+    second = IMAPProtocol(
+        authenticator=authenticator,
+    )
+
+    assert first.session is not second.session
+
+    assert serialize(
+        first.execute("A001 LOGIN alice secret")
+    ) == [
+        "A001 OK LOGIN completed\r\n"
+    ]
+
+    assert serialize(
+        second.execute("B001 LOGIN alice wrong")
+    ) == [
+        "B001 NO Authentication failed\r\n"
+    ]
+
+    assert first.session.state is (
+        IMAPSessionState.AUTHENTICATED
+    )
+    assert first.session.username == "alice"
+
+    assert second.session.state is (
+        IMAPSessionState.NOT_AUTHENTICATED
+    )
+    assert second.session.username is None
+    assert second.session.selected_mailbox is None
+
+    assert serialize(
+        second.execute('B002 LIST "" "*"')
+    ) == [
+        "B002 NO Authentication required\r\n"
+    ]
+
+
+def test_imap_failed_login_does_not_grant_mailbox_access():
+    protocol = IMAPProtocol(
+        authenticator=MemoryAuthenticator(
+            {"alice": "secret"}
+        ),
+    )
+
+    assert serialize(
+        protocol.execute("A001 LOGIN alice wrong")
+    ) == [
+        "A001 NO Authentication failed\r\n"
+    ]
+
+    assert serialize(
+        protocol.execute('A002 LIST "" "*"')
+    ) == [
+        "A002 NO Authentication required\r\n"
+    ]
+
+    assert serialize(
+        protocol.execute("A003 NOOP")
+    ) == [
+        "A003 OK NOOP completed\r\n"
+    ]
+
+    assert protocol.session.state is (
+        IMAPSessionState.NOT_AUTHENTICATED
+    )
+    assert protocol.session.username is None
+    assert protocol.session.selected_mailbox is None

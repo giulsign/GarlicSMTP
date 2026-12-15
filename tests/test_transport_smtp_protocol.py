@@ -1,10 +1,15 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
+
+import pytest
 
 from garlicsmtp.transport.smtp.connection import SMTPConnection
 from garlicsmtp.transport.smtp.protocol import SMTPClientProtocol
+from garlicsmtp.transport.smtp.exceptions import SMTPClientError
 
 class FakeSocketMultiReply:
 
@@ -284,3 +289,96 @@ def test_protocol_data_dot_stuffs_leading_dots():
     )
 
     assert reply.code == 250
+
+
+@pytest.mark.parametrize(
+    "line_count, should_reject",
+    [
+        (255, False),
+        (256, False),
+        (257, True),
+    ],
+)
+def test_protocol_enforces_reply_line_limit(
+    line_count,
+    should_reject,
+):
+    connection = SMTPConnection()
+
+    fake_socket = FakeSocketMultiReply()
+
+    fake_socket.replies = (
+        [b"250-Continuation\r\n"] * (line_count - 1)
+        + [b"250 OK\r\n"]
+    )
+
+    connection.socket = fake_socket
+    connection._buffer = b""
+
+    protocol = SMTPClientProtocol(connection)
+
+    if should_reject:
+        with pytest.raises(SMTPClientError):
+            protocol.read_reply()
+    else:
+        reply = protocol.read_reply()
+
+        assert reply.code == 250
+        assert len(reply.message.splitlines()) == line_count
+
+
+@pytest.mark.parametrize(
+    "reply_size, should_reject",
+    [
+        (524287, False),
+        (524288, False),
+        (524289, True),
+    ],
+)
+def test_protocol_enforces_reply_byte_limit(
+    reply_size,
+    should_reject,
+):
+    connection = SMTPConnection()
+    fake_socket = FakeSocketMultiReply()
+
+    continuation = b"250-" + b"A" * 32764
+    final_line = b"250 OK"
+
+    remaining = (
+        reply_size
+        - 15 * len(continuation)
+        - len(final_line)
+    )
+
+    last_continuation = (
+        b"250-" + b"B" * (remaining - 4)
+    )
+
+    lines = (
+        [continuation] * 15
+        + [last_continuation, final_line]
+    )
+
+    assert sum(len(line) for line in lines) == reply_size
+
+    payload = b"\r\n".join(lines) + b"\r\n"
+
+    fake_socket.replies = [
+        payload[offset:offset + 4096]
+        for offset in range(0, len(payload), 4096)
+    ]
+
+    connection.socket = fake_socket
+    connection._buffer = b""
+
+    protocol = SMTPClientProtocol(connection)
+
+    if should_reject:
+        with pytest.raises(SMTPClientError):
+            protocol.read_reply()
+    else:
+        reply = protocol.read_reply()
+
+        assert reply.code == 250
+        assert len(reply.message.splitlines()) == 17

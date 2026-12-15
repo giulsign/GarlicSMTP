@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import threading
 
@@ -44,6 +46,8 @@ class IMAPConnectionContext:
 
 
 class IMAPServer:
+    MAX_CONNECTIONS = 32
+    MAX_SESSION_DURATION = 1800.0
 
     def __init__(
         self,
@@ -66,7 +70,12 @@ class IMAPServer:
 
         self._connection_threads = set()
         self._threads_lock = threading.Lock()
-        self.connection_factory = TextConnection
+        self.connection_factory = (
+            lambda connected_socket: TextConnection(
+                connected_socket=connected_socket,
+                max_session_duration=self.MAX_SESSION_DURATION,
+            )
+        )
         self.authenticator = (
             authenticator
             or RejectingAuthenticator()
@@ -133,34 +142,45 @@ class IMAPServer:
 
         client_socket, address = accepted
 
-        thread = threading.Thread(
-            target=self._serve_connection,
-            args=(
-                client_socket,
-                address,
-            ),
-            daemon=True,
-            name=(
-                f"imap-{address[0]}:"
-                f"{address[1]}"
-            ),
-        )
-
-        with self._threads_lock:
-            self._connection_threads.add(
-                thread
-            )
+        thread = None
 
         try:
+            with self._threads_lock:
+                if (
+                    len(self._connection_threads)
+                    >= self.MAX_CONNECTIONS
+                ):
+                    client_socket.close()
+                    return
+
+                thread = threading.Thread(
+                    target=self._serve_connection,
+                    args=(
+                        client_socket,
+                        address,
+                    ),
+                    daemon=True,
+                    name=(
+                        f"imap-{address[0]}:"
+                        f"{address[1]}"
+                    ),
+                )
+
+                self._connection_threads.add(
+                    thread
+                )
+
             thread.start()
+
         except Exception:
             try:
                 client_socket.close()
             finally:
-                with self._threads_lock:
-                    self._connection_threads.discard(
-                        thread
-                    )
+                if thread is not None:
+                    with self._threads_lock:
+                        self._connection_threads.discard(
+                            thread
+                        )
             raise
 
     @staticmethod
@@ -203,6 +223,9 @@ class IMAPServer:
             while self.running:
                 if not handler.process_iteration():
                     break
+
+        except TimeoutError:
+            pass
 
         finally:
             try:
@@ -448,14 +471,18 @@ class IMAPConnectionHandler:
                 connection,
                 [
                     IMAPReply.tagged(
-                        self._append_tag(
-                            line
-                        ),
+                        self._append_tag(line),
                         "BAD",
                         str(exc),
                     )
                 ],
             )
+
+            if (
+                "literal size limit" in str(exc)
+                or "+}" in line
+            ):
+                return False
 
             return True
 

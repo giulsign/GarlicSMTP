@@ -1,7 +1,11 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
+
+import pytest
 
 from garlicsmtp.models import (
     Envelope,
@@ -247,3 +251,80 @@ def test_canonicalizer_changes_when_recipient_order_changes():
         MessageCanonicalizer.canonicalize(first)
         != MessageCanonicalizer.canonicalize(second)
     )
+
+
+@pytest.mark.parametrize(
+    "header_name",
+    [
+        "Subject",
+        "From",
+        "To",
+        "X-GarlicSMTP-Signature",
+    ],
+)
+def test_canonicalizer_rejects_duplicate_header_names(
+    message,
+    header_name,
+):
+    message.headers.fields = {
+        header_name: "value",
+        header_name.lower(): "value",
+    }
+
+    with pytest.raises(ValueError):
+        MessageCanonicalizer.canonicalize(
+            message
+        )
+
+
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        (None, "value"),
+        (123, "value"),
+        (b"Subject", "value"),
+        ("Subject", None),
+        ("Subject", 123),
+        ("Subject", True),
+        ("Subject", []),
+        ("Subject", {}),
+    ],
+)
+def test_canonicalizer_rejects_invalid_header_types(
+    message,
+    name,
+    value,
+):
+    message.headers.fields = {
+        name: value,
+    }
+
+    with pytest.raises(ValueError):
+        MessageCanonicalizer.canonicalize(
+            message
+        )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        None,
+        False,
+        0,
+        123,
+        [],
+        {},
+        b"",
+        b"message",
+    ],
+)
+def test_canonicalizer_rejects_invalid_body_types(
+    message,
+    body,
+):
+    message.body = body
+
+    with pytest.raises(ValueError):
+        MessageCanonicalizer.canonicalize(
+            message
+        )

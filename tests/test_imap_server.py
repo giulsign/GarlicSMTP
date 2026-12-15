@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import socket
 import threading
@@ -377,3 +379,265 @@ def test_imap_server_real_append(
     assert appended.message.body == (
         "Real socket APPEND."
     )
+
+
+def test_imap_server_rejects_connection_at_capacity():
+    from unittest.mock import Mock, patch
+
+    server = IMAPServer()
+    server.running = True
+
+    server._connection_threads.update(
+        object() for _ in range(32)
+    )
+
+    client_socket = Mock()
+    server.server.accept_once = Mock(
+        return_value=(
+            client_socket,
+            ("127.0.0.1", 12345),
+        )
+    )
+
+    with patch(
+        "garlicsmtp.imap.server.threading.Thread"
+    ) as thread_factory:
+        server.tick()
+
+        thread_factory.assert_not_called()
+
+    client_socket.close.assert_called_once()
+    assert server.active_connections == 32
+
+
+def test_imap_server_accepts_connection_below_capacity():
+    from unittest.mock import Mock, patch
+
+    server = IMAPServer()
+    server.running = True
+
+    server._connection_threads.update(
+        object() for _ in range(31)
+    )
+
+    client_socket = Mock()
+    server.server.accept_once = Mock(
+        return_value=(
+            client_socket,
+            ("127.0.0.1", 12345),
+        )
+    )
+
+    with patch(
+        "garlicsmtp.imap.server.threading.Thread"
+    ) as thread_factory:
+        server.tick()
+
+        thread_factory.assert_called_once()
+        thread_factory.return_value.start.assert_called_once()
+
+    client_socket.close.assert_not_called()
+    assert server.active_connections == 32
+
+
+def test_imap_server_releases_connection_slot():
+    from unittest.mock import Mock, patch
+
+    server = IMAPServer()
+    server.running = True
+
+    current_thread = object()
+
+    server._connection_threads.update(
+        object() for _ in range(31)
+    )
+    server._connection_threads.add(current_thread)
+
+    client_socket = Mock()
+    context = Mock()
+    context.protocol.greeting.return_value = []
+
+    with (
+        patch.object(
+            server,
+            "_create_connection_context",
+            return_value=context,
+        ),
+        patch(
+            "garlicsmtp.imap.server.threading.current_thread",
+            return_value=current_thread,
+        ),
+        patch(
+            "garlicsmtp.imap.server.IMAPConnectionHandler"
+        ) as handler_factory,
+    ):
+        handler_factory.return_value.process_iteration.return_value = False
+
+        server._serve_connection(
+            client_socket,
+            ("127.0.0.1", 12345),
+        )
+
+    assert server.active_connections == 31
+    assert current_thread not in server._connection_threads
+    context.connection.close.assert_called_once()
+
+    new_socket = Mock()
+    server.server.accept_once = Mock(
+        return_value=(
+            new_socket,
+            ("127.0.0.1", 12346),
+        )
+    )
+
+    with patch(
+        "garlicsmtp.imap.server.threading.Thread"
+    ) as thread_factory:
+        server.tick()
+
+        thread_factory.return_value.start.assert_called_once()
+
+    assert server.active_connections == 32
+    new_socket.close.assert_not_called()
+
+
+def test_imap_server_releases_slot_on_thread_start_failure():
+    import pytest
+    from unittest.mock import Mock, patch
+
+    server = IMAPServer()
+    server.running = True
+
+    server._connection_threads.update(
+        object() for _ in range(31)
+    )
+
+    client_socket = Mock()
+    server.server.accept_once = Mock(
+        return_value=(
+            client_socket,
+            ("127.0.0.1", 12345),
+        )
+    )
+
+    with patch(
+        "garlicsmtp.imap.server.threading.Thread"
+    ) as thread_factory:
+        thread_factory.return_value.start.side_effect = (
+            RuntimeError("Thread start failed")
+        )
+
+        with pytest.raises(
+            RuntimeError,
+            match="Thread start failed",
+        ):
+            server.tick()
+
+    client_socket.close.assert_called_once()
+    assert server.active_connections == 31
+
+
+def test_imap_server_closes_socket_on_thread_creation_failure():
+    import pytest
+    from unittest.mock import Mock, patch
+
+    server = IMAPServer()
+    server.running = True
+
+    server._connection_threads.update(
+        object() for _ in range(31)
+    )
+
+    client_socket = Mock()
+    server.server.accept_once = Mock(
+        return_value=(
+            client_socket,
+            ("127.0.0.1", 12345),
+        )
+    )
+
+    with patch(
+        "garlicsmtp.imap.server.threading.Thread",
+        side_effect=RuntimeError(
+            "Thread creation failed"
+        ),
+    ):
+        with pytest.raises(
+            RuntimeError,
+            match="Thread creation failed",
+        ):
+            server.tick()
+
+    client_socket.close.assert_called_once()
+    assert server.active_connections == 31
+
+
+def test_imap_server_enforces_capacity_under_concurrency():
+    import threading
+    from unittest.mock import Mock, patch
+
+    server = IMAPServer()
+    server.running = True
+
+    server._connection_threads.update(
+        object() for _ in range(31)
+    )
+
+    clients = [Mock() for _ in range(8)]
+    barrier = threading.Barrier(8)
+
+    accepted = iter(
+        (client, ("127.0.0.1", 12000 + index))
+        for index, client in enumerate(clients)
+    )
+
+    accept_lock = threading.Lock()
+    errors = []
+
+    def accept_once():
+        barrier.wait(timeout=5)
+
+        with accept_lock:
+            return next(accepted)
+
+    def worker():
+        try:
+            server.tick()
+        except Exception as exc:
+            with accept_lock:
+                errors.append(exc)
+
+    server.server.accept_once = accept_once
+
+    workers = [
+        threading.Thread(
+            target=worker,
+            daemon=True,
+        )
+        for _ in clients
+    ]
+
+    with patch(
+        "garlicsmtp.imap.server.threading.Thread"
+    ) as thread_factory:
+        for thread in workers:
+            thread.start()
+
+        for thread in workers:
+            thread.join(timeout=6)
+
+        assert not any(
+            thread.is_alive()
+            for thread in workers
+        )
+        assert not errors
+
+        thread_factory.assert_called_once()
+        thread_factory.return_value.start.assert_called_once()
+
+    assert server.active_connections == 32
+
+    assert sum(
+        client.close.call_count
+        for client in clients
+    ) == 7

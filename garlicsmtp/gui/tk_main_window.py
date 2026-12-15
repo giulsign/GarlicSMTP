@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -989,4 +991,7 @@ class MainWindow(ttk.Frame):
         return OnionPageSection(
             parent,
             preferences=preferences,
+            on_website_configuration_saved=(
+                self.view_model.configure_onion_website
+            ),
         )

@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from datetime import UTC, datetime, timedelta
 import queue
@@ -730,7 +732,7 @@ def test_worker_retries_changed_onion_e2ee_key_without_overwriting_pin(
         MemoryEncryptionKeyStore()
     )
 
-    original_key = b"\x00" * 32
+    original_key = b"\x09" + bytes(31)
 
     encryption_key_store.remember(
         host,

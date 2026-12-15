@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from garlicsmtp.application.view_model import (
     ApplicationViewModel,
@@ -681,3 +683,39 @@ def test_application_view_model_application_event_refreshes_sent_preview():
     view_model._handle_application_event()
 
     assert sent_preview.refresh_calls == 1
+
+
+def test_application_view_model_delegates_website_configuration():
+    controller = FakeApplicationController()
+    calls = []
+
+    controller.configure_onion_website = (
+        lambda **kwargs: calls.append(kwargs)
+    )
+
+    view_model = ApplicationViewModel(controller)
+
+    view_model.configure_onion_website(
+        enabled=True,
+        index_path="/tmp/website/index.html",
+    )
+
+    view_model.configure_onion_website(
+        enabled=False,
+        index_path=None,
+    )
+
+    assert calls == [
+        {
+            "enabled": True,
+            "index_path": "/tmp/website/index.html",
+        },
+        {
+            "enabled": False,
+            "index_path": None,
+        },
+    ]
+
+    assert controller.start_calls == 0
+    assert controller.stop_calls == 0
+    assert controller.restart_calls == 0

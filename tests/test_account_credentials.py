@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import os
 import stat
@@ -1590,3 +1592,103 @@ def test_confirm_recovery_rejects_wrong_key(tmp_path):
 
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data["recovery_confirmed"] is False
+
+
+def test_recovery_reset_directory_fsync_failure_keeps_new_credentials(
+    tmp_path,
+    monkeypatch,
+):
+    path = tmp_path / "account-credentials.json"
+    store = AccountCredentialStore(path=path)
+
+    old_password = "Garlic1!"
+    new_password = "NewGarlic2!"
+
+    manager = AtRestKeyManager()
+    old_key = manager.generate_recovery_key()
+    new_key = manager.generate_recovery_key()
+
+    store.create(
+        username="alice",
+        password=old_password,
+    )
+
+    store.enable_recovery(
+        username="alice",
+        password=old_password,
+        recovery_key=old_key,
+    )
+
+    store.confirm_recovery(
+        username="alice",
+        recovery_key=old_key,
+    )
+
+    original_dek = store.unlock_dek_with_password(
+        username="alice",
+        password=old_password,
+    )
+
+    original_fsync = module.os.fsync
+
+    def fail_directory_fsync(descriptor):
+        if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+            raise OSError(
+                "Simulated directory fsync failure"
+            )
+        return original_fsync(descriptor)
+
+    monkeypatch.setattr(
+        module.os,
+        "fsync",
+        fail_directory_fsync,
+    )
+
+    with pytest.raises(
+        OSError,
+        match="Simulated directory fsync failure",
+    ):
+        store.reset_password_with_recovery(
+            username="alice",
+            recovery_key=old_key,
+            new_password=new_password,
+            new_recovery_key=new_key,
+        )
+
+    reopened = AccountCredentialStore(path=path)
+
+    assert not reopened.authenticate(
+        username="alice",
+        password=old_password,
+    )
+
+    assert reopened.authenticate(
+        username="alice",
+        password=new_password,
+    )
+
+    assert reopened.unlock_dek_with_password(
+        username="alice",
+        password=new_password,
+    ) == original_dek
+
+    assert reopened.unlock_dek_with_recovery(
+        username="alice",
+        recovery_key=new_key,
+    ) == original_dek
+
+    with pytest.raises(ValueError):
+        reopened.unlock_dek_with_recovery(
+            username="alice",
+            recovery_key=old_key,
+        )
+
+    assert reopened._read_credentials()[
+        "recovery_confirmed"
+    ] is True
+
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+    assert not list(
+        tmp_path.glob(".account-credentials-*.tmp")
+    )

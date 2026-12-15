@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from __future__ import annotations
 from pathlib import Path
@@ -277,11 +279,13 @@ class ApplicationBuilder:
         )
 
         signing_identity = SigningIdentity(
-            self.paths.root_dir / "signing.key"
+            self.paths.root_dir / "signing.key",
+            dek=self.dek,
         )
 
         encryption_identity = EncryptionIdentity(
-            self.paths.root_dir / "encryption.key"
+            self.paths.root_dir / "encryption.key",
+            dek=self.dek,
         )
 
         e2ee_capability = EncryptionCapability(
@@ -406,6 +410,7 @@ class ApplicationBuilder:
             tor_monitor=tor_monitor,
             runtime=runtime,
             address_policy=address_policy,
+            onion_presence_http_service=onion_presence_http_service,
         )
 
     def _build_store(
@@ -625,7 +630,10 @@ class ApplicationBuilder:
             Runtime,
         )
 
-        services = [smtp_server]
+        services = [
+            smtp_server,
+            imap_server,
+        ]
 
         if onion_presence_http_service is not None:
             services.append(onion_presence_http_service)
@@ -634,7 +642,6 @@ class ApplicationBuilder:
             services.append(onion_service)
 
         services.extend([
-            imap_server,
             queue_worker,
             tor_monitor,
         ])

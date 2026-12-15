@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from pathlib import Path
 import tomllib
@@ -65,7 +67,7 @@ def test_project_metadata_is_loaded_from_pyproject():
     metadata = load_project_metadata(PROJECT_ROOT / "pyproject.toml")
 
     assert metadata == {
-        "version": "0.1.2a0",
+        "version": "0.1.5a0",
         "requires-python": ">=3.12",
         "dependencies": [
             "dnspython>=2.8,<3",

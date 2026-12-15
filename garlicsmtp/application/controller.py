@@ -1,9 +1,12 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import threading
+from pathlib import Path
 from garlicsmtp.application.context import (
     ApplicationContext,
 )
@@ -26,6 +29,10 @@ class ApplicationController:
     ) -> None:
         self.context = context
 
+        self._onion_website_configuration: tuple[
+            bool, str | None
+        ] = (False, None)
+
         self.status_provider = (
             ApplicationStatusProvider(
                 context
@@ -40,9 +47,114 @@ class ApplicationController:
             threading.RLock()
         )
 
+    def configure_onion_website(
+        self,
+        *,
+        enabled: bool,
+        index_path: str | None,
+    ) -> None:
+        if type(enabled) is not bool:
+            raise TypeError(
+                "Website enabled must be a boolean"
+            )
+
+        if index_path is not None and not isinstance(
+            index_path, str
+        ):
+            raise TypeError(
+                "Website index path must be a string or None"
+            )
+
+        http_service = (
+            self.context.onion_presence_http_service
+        )
+
+        if enabled:
+            if http_service is None:
+                raise RuntimeError(
+                    "Onion HTTP service is not configured"
+                )
+
+            if (
+                not index_path
+                or not Path(index_path).is_file()
+            ):
+                raise ValueError(
+                    "Website index must be an existing file"
+                )
+
+            index_file = Path(index_path).absolute()
+
+            website_root = index_file.parent.resolve()
+
+            application_root = (
+                self.context.paths.root_dir.resolve()
+            )
+
+            if (
+                website_root.is_relative_to(application_root)
+                or application_root.is_relative_to(website_root)
+            ):
+                raise ValueError(
+                    "Website directory must not overlap "
+                    "GarlicSMTP application data"
+                )
+
+            index_path = str(
+                website_root / index_file.name
+            )
+
+        self._onion_website_configuration = (
+            enabled,
+            index_path,
+        )
+
+    def _apply_onion_website_configuration(
+        self,
+    ) -> None:
+        http_service = (
+            self.context.onion_presence_http_service
+        )
+
+        if http_service is None:
+            return
+
+        enabled, index_path = (
+            self._onion_website_configuration
+        )
+
+        try:
+            http_service.configure_website(
+                enabled=enabled,
+                index_path=index_path,
+            )
+
+        except Exception:
+            self._onion_website_configuration = (
+                False,
+                None,
+            )
+
+            http_service.configure_website(
+                enabled=False,
+                index_path=None,
+            )
+
+            raise
+
     def start(
         self,
     ) -> ApplicationStatus:
+        http_service = (
+            self.context.onion_presence_http_service
+        )
+
+        if (
+            http_service is not None
+            and not http_service.running
+        ):
+            self._apply_onion_website_configuration()
+
         self.context.runtime.start()
         self._start_runtime_loop()
 
@@ -73,6 +185,8 @@ class ApplicationController:
     ) -> ApplicationStatus:
         self.context.runtime.stop()
         self._stop_runtime_loop()
+
+        self._apply_onion_website_configuration()
 
         self.context.runtime.start()
         self._start_runtime_loop()

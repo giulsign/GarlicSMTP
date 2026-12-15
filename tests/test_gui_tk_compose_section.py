@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import tkinter as tk
 from pathlib import Path
@@ -414,6 +416,7 @@ def test_compose_section_send_exception_is_handled():
 
 def test_compose_section_send_exception_shows_error_and_preserves_fields(
     monkeypatch,
+    tmp_path,
 ):
     root = tk.Tk()
     root.withdraw()
@@ -442,6 +445,10 @@ def test_compose_section_send_exception_shows_error_and_preserves_fields(
         )
 
         fill_compose_fields(section)
+
+        attachment_path = tmp_path / "note.txt"
+        attachment_path.write_bytes(b"Hello attachment")
+        section._attach_file(attachment_path)
 
         monkeypatch.setattr(
             compose_module.messagebox,
@@ -472,6 +479,16 @@ def test_compose_section_send_exception_shows_error_and_preserves_fields(
             "1.0",
             "end-1c",
         ) == "Body"
+
+        assert len(section.view_model.attachments) == 1
+        attachment = section.view_model.attachments[0]
+        assert attachment.filename == "note.txt"
+        assert attachment.content == b"Hello attachment"
+        assert section.attachment_label.cget("text") == "note.txt"
+
+        assert str(section.send_button.cget("state")) == "normal"
+        assert str(section.clear_button.cget("state")) == "normal"
+        assert str(section.attach_button.cget("state")) == "normal"
 
     finally:
         root.destroy()
@@ -690,9 +707,20 @@ def test_compose_section_clear_button_clears_attachment(
 
 def test_compose_section_failed_send_preserves_attachment(
     tmp_path,
+    monkeypatch,
 ):
     root = tk.Tk()
     root.withdraw()
+
+    errors = []
+
+    monkeypatch.setattr(
+        compose_module.messagebox,
+        "showerror",
+        lambda title, message, **kwargs: errors.append(
+            (title, message)
+        ),
+    )
 
     try:
         class FailingComposer:
@@ -734,6 +762,11 @@ def test_compose_section_failed_send_preserves_attachment(
         )
 
         section.send_button.invoke()
+        wait_for_send_completion(root, section)
+
+        assert len(errors) == 1
+        assert errors[0][0] == "GarlicSMTP error"
+        assert "not sent" in errors[0][1].lower()
 
         assert len(
             view_model.attachments

@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import pytest
 import threading
@@ -342,6 +344,9 @@ def test_smtp_server_passes_verifier_to_protocol(
     captured = {}
 
     class FakeClient:
+
+        def settimeout(self, value):
+            self.timeout = value
 
         def close(self):
             pass
@@ -709,3 +714,428 @@ def test_smtp_stop_handles_registered_thread_not_yet_started(
     assert stop_errors == []
     assert client.closed is True
     assert server.active_connections == 0
+
+
+def test_smtp_server_rejects_connection_when_limit_reached():
+    entered = threading.Event()
+    release = threading.Event()
+
+    class FakeClient:
+        def __init__(self):
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    class FakeTCPServer:
+        def __init__(self):
+            self.clients = [
+                FakeClient(),
+                FakeClient(),
+            ]
+
+        def accept_once(self):
+            if not self.clients:
+                return None
+
+            return (
+                self.clients.pop(0),
+                ("127.0.0.1", 10000),
+            )
+
+        def stop(self):
+            pass
+
+    server = SMTPServer(
+        host="127.0.0.1",
+        port=0,
+        pipeline=build_pipeline(),
+        max_connections=1,
+    )
+
+    fake_tcp = FakeTCPServer()
+    first, second = fake_tcp.clients
+    server.server = fake_tcp
+    server.running = True
+
+    def fake_handle_connection(client, address):
+        entered.set()
+        release.wait(timeout=5)
+
+    server.handle_connection = fake_handle_connection
+
+    try:
+        server.tick()
+
+        assert entered.wait(timeout=1)
+        assert server.active_connections == 1
+
+        server.tick()
+
+        assert second.closed is True
+        assert first.closed is False
+        assert server.active_connections == 1
+
+    finally:
+        release.set()
+        server.stop()
+
+
+def test_smtp_server_reuses_slot_after_connection_ends():
+    entered = threading.Event()
+    release = threading.Event()
+
+    class FakeClient:
+        def __init__(self):
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    class FakeTCPServer:
+        def __init__(self):
+            self.clients = [FakeClient(), FakeClient()]
+
+        def accept_once(self):
+            if not self.clients:
+                return None
+            return self.clients.pop(0), ("127.0.0.1", 10000)
+
+        def stop(self):
+            pass
+
+    server = SMTPServer(
+        pipeline=build_pipeline(),
+        max_connections=1,
+    )
+
+    fake_tcp = FakeTCPServer()
+    first, second = fake_tcp.clients
+    server.server = fake_tcp
+    server.running = True
+
+    def fake_handle_connection(client, address):
+        entered.set()
+        release.wait(timeout=5)
+
+    server.handle_connection = fake_handle_connection
+
+    try:
+        server.tick()
+        assert entered.wait(timeout=1)
+        assert server.active_connections == 1
+
+        release.set()
+
+        for _ in range(100):
+            if server.active_connections == 0:
+                break
+            threading.Event().wait(0.01)
+
+        assert server.active_connections == 0
+        assert first.closed is True
+
+        entered.clear()
+        server.tick()
+
+        assert entered.wait(timeout=1)
+        assert second.closed is True
+
+    finally:
+        release.set()
+        server.stop()
+
+
+@pytest.mark.parametrize(
+    "invalid_limit",
+    [0, -1, 1.5, "32", None, True, False],
+)
+def test_smtp_server_rejects_invalid_connection_limits(invalid_limit):
+    with pytest.raises(
+        ValueError,
+        match="max_connections must be a positive integer",
+    ):
+        SMTPServer(
+            pipeline=build_pipeline(),
+            max_connections=invalid_limit,
+        )
+
+
+def test_smtp_server_sets_timeout_on_accepted_client():
+    class FakeClient:
+        def __init__(self):
+            self.timeout = None
+            self.closed = False
+
+        def settimeout(self, value):
+            self.timeout = value
+
+        def close(self):
+            self.closed = True
+
+    class FakeProtocol:
+        def __init__(self, connection, **kwargs):
+            self.connection = connection
+
+        def serve(self):
+            assert self.connection.client.timeout == 30.0
+
+    client = FakeClient()
+
+    server = SMTPServer(
+        pipeline=build_pipeline(),
+        client_timeout=30.0,
+    )
+
+    server.handle_connection = server.handle_connection
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(
+            "garlicsmtp.smtp.server.SMTPProtocol",
+            FakeProtocol,
+        )
+
+        server.handle_connection(
+            client,
+            ("127.0.0.1", 10000),
+        )
+
+
+def test_smtp_server_closes_client_and_releases_slot_on_timeout():
+    import socket
+
+    class TimeoutClient:
+        def __init__(self):
+            self.timeout = None
+            self.closed = False
+            self.sent = b""
+
+        def settimeout(self, value):
+            self.timeout = value
+
+        def sendall(self, data):
+            self.sent += data
+
+        def recv(self, size):
+            raise socket.timeout("simulated idle timeout")
+
+        def close(self):
+            self.closed = True
+
+    class FakeTCPServer:
+        def __init__(self, client):
+            self.client = client
+            self.accepted = False
+
+        def accept_once(self):
+            if self.accepted:
+                return None
+
+            self.accepted = True
+            return self.client, ("127.0.0.1", 10000)
+
+        def stop(self):
+            pass
+
+    client = TimeoutClient()
+    logger = SpyLogger()
+
+    server = SMTPServer(
+        pipeline=build_pipeline(),
+        logger=logger,
+        max_connections=1,
+        client_timeout=30.0,
+    )
+
+    server.server = FakeTCPServer(client)
+    server.running = True
+
+    try:
+        server.tick()
+
+        for _ in range(100):
+            if client.closed and server.active_connections == 0:
+                break
+            threading.Event().wait(0.01)
+
+        assert client.timeout == 30.0
+        assert client.closed is True
+        assert server.active_connections == 0
+        assert client.sent.startswith(b"220 ")
+
+        log_output = "\n".join(logger.messages)
+        assert "simulated idle timeout" not in log_output
+        assert "127.0.0.1" not in log_output
+
+    finally:
+        server.stop()
+
+
+@pytest.mark.parametrize(
+    "invalid_timeout",
+    [
+        0,
+        -1,
+        -0.5,
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        None,
+        "30",
+        True,
+        False,
+    ],
+)
+def test_smtp_server_rejects_invalid_client_timeout(invalid_timeout):
+    with pytest.raises(
+        ValueError,
+        match="client_timeout must be a positive finite number",
+    ):
+        SMTPServer(
+            pipeline=build_pipeline(),
+            client_timeout=invalid_timeout,
+        )
+
+
+def test_smtp_server_assigns_absolute_session_deadline(monkeypatch):
+    from unittest.mock import patch
+
+    monkeypatch.setattr(
+        "garlicsmtp.smtp.server.time.monotonic",
+        lambda: 100.0,
+    )
+
+    class FakeClient:
+        def __init__(self):
+            self.timeout = None
+
+        def settimeout(self, value):
+            self.timeout = value
+
+    client = FakeClient()
+
+    server = SMTPServer(
+        pipeline=build_pipeline(),
+        client_timeout=30.0,
+        session_timeout=300.0,
+    )
+
+    with (
+        patch("garlicsmtp.smtp.server.SMTPConnection") as connection_class,
+        patch("garlicsmtp.smtp.server.SMTPProtocol") as protocol_class,
+    ):
+        server.handle_connection(
+            client,
+            ("127.0.0.1", 10000),
+        )
+
+    assert connection_class.call_args.kwargs == {
+        "deadline": 400.0,
+        "idle_timeout": 30.0,
+    }
+    protocol_class.return_value.serve.assert_called_once()
+
+
+def test_smtp_server_releases_slot_when_session_deadline_expires(
+    monkeypatch,
+):
+    from unittest.mock import patch
+
+    class StreamingClient:
+        def __init__(self):
+            self.closed = threading.Event()
+            self.timeouts = []
+            self.recv_calls = 0
+
+        def settimeout(self, value):
+            self.timeouts.append(value)
+
+        def sendall(self, data):
+            pass
+
+        def recv(self, size):
+            self.recv_calls += 1
+            clock[0] = 401.0
+            return b"NOOP\r\n"
+
+        def close(self):
+            self.closed.set()
+
+    class FakeTCPServer:
+        def __init__(self, client):
+            self.client = client
+            self.accepted = False
+
+        def accept_once(self):
+            if self.accepted:
+                return None
+
+            self.accepted = True
+            return self.client, ("127.0.0.1", 10000)
+
+        def stop(self):
+            pass
+
+    client = StreamingClient()
+    server = SMTPServer(
+        pipeline=build_pipeline(),
+        logger=SpyLogger(),
+        max_connections=1,
+        client_timeout=30.0,
+        session_timeout=300.0,
+    )
+
+    server.server = FakeTCPServer(client)
+    server.running = True
+
+    clock = [100.0]
+
+    def fake_monotonic():
+        return clock[0]
+
+    with patch(
+        "garlicsmtp.smtp.server.time.monotonic",
+        fake_monotonic,
+    ):
+        try:
+            server.tick()
+
+            assert client.closed.wait(timeout=2.0)
+            assert client.recv_calls >= 1
+
+            for _ in range(100):
+                if server.active_connections == 0:
+                    break
+                threading.Event().wait(0.01)
+
+            assert server.active_connections == 0
+        finally:
+            server.stop()
+
+
+@pytest.mark.parametrize(
+    "invalid_timeout",
+    [
+        0,
+        -1,
+        -0.5,
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        None,
+        "300",
+        True,
+        False,
+    ],
+)
+def test_smtp_server_rejects_invalid_session_timeout(
+    invalid_timeout,
+):
+    with pytest.raises(
+        ValueError,
+        match="session_timeout must be a positive finite number",
+    ):
+        SMTPServer(
+            pipeline=build_pipeline(),
+            session_timeout=invalid_timeout,
+        )

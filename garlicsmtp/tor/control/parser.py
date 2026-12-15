@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from collections.abc import Callable
 
@@ -29,6 +31,7 @@ class TorReplyParser:
         *,
         max_reply_lines: int = 10_000,
         max_data_lines: int = 100_000,
+        max_reply_bytes: int = 8 * 1024 * 1024,
     ) -> None:
         if max_reply_lines <= 0:
             raise ValueError(
@@ -50,17 +53,54 @@ class TorReplyParser:
             max_data_lines
         )
 
+        if (
+            not isinstance(max_reply_bytes, int)
+            or isinstance(max_reply_bytes, bool)
+        ):
+            raise TypeError(
+                "max_reply_bytes must be "
+                "an integer"
+            )
+
+        if max_reply_bytes <= 0:
+            raise ValueError(
+                "max_reply_bytes must be "
+                "greater than zero"
+            )
+
+        self.max_reply_bytes = (
+            max_reply_bytes
+        )
+
     def parse(
         self,
         receive_line: ReceiveLine,
     ) -> TorReply:
         lines: list[TorReplyLine] = []
         expected_status: int | None = None
+        received_bytes = 0
 
-        while True:
-            raw_line = self._receive(
+        def receive_bounded_line() -> str:
+            nonlocal received_bytes
+
+            line = self._receive(
                 receive_line
             )
+
+            received_bytes += (
+                len(line.encode("utf-8")) + 2
+            )
+
+            if received_bytes > self.max_reply_bytes:
+                raise TorControlProtocolError(
+                    "Tor Control reply exceeds "
+                    "the configured byte limit"
+                )
+
+            return line
+
+        while True:
+            raw_line = receive_bounded_line()
 
             parsed_line = self._parse_header(
                 raw_line
@@ -88,7 +128,7 @@ class TorReplyParser:
                     ),
                     text=parsed_line.text,
                     data=self._read_data_block(
-                        receive_line
+                        receive_bounded_line
                     ),
                 )
 

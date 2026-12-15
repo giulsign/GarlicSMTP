@@ -1,13 +1,18 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import sys
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import messagebox
 
+from garlicsmtp.gui.onion_page_preferences import (
+    OnionPagePreferences,
+)
 from garlicsmtp.gui.contacts_repository import (
     ContactsRepository,
 )
@@ -425,6 +430,15 @@ def handle_forgot_password(*, paths, master) -> None:
         )
         return
 
+    except OSError:
+        messagebox.showerror(
+            "GarlicSMTP password recovery",
+            "Password recovery could not be completed. "
+            "Check the account credentials and try again.",
+            parent=master,
+        )
+        return
+
     if recovered:
         messagebox.showinfo(
             "GarlicSMTP password recovery",
@@ -557,6 +571,21 @@ def run_gui(
     dek = authenticated
 
     try:
+        if application_paths.settings_file.exists():
+            preferences = OnionPagePreferences(
+                application_paths.settings_file
+            )
+
+            website_enabled, website_index_path = (
+                preferences.load_website()
+            )
+
+            if website_enabled:
+                preferences.save_website(
+                    enabled=False,
+                    html_path=website_index_path,
+                )
+
         view_model = build_view_model(
             paths=application_paths,
             dek=dek,

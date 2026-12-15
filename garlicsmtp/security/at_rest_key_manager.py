@@ -1,3 +1,10 @@
+# Copyright (c) 2026 Giuliano Signorelli
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
+
 import os
 import secrets
 
@@ -7,13 +14,13 @@ from garlicsmtp.security.at_rest_cipher import AtRestCipher
 
 
 class AtRestKeyManager:
-    _VERSION = b"\x02"
+    _VERSION = b"\x03"
     _SALT_SIZE = 16
     _DEK_SIZE = 32
 
-    _SCRYPT_N = 2**14
+    _SCRYPT_N = 2**15
     _SCRYPT_R = 8
-    _SCRYPT_P = 1
+    _SCRYPT_P = 3
 
     _PURPOSES = {
         "password": b"\x01",
@@ -64,7 +71,7 @@ class AtRestKeyManager:
         secret: str,
         purpose: str = "password",
     ) -> bytes:
-        minimum_size = (
+        expected_size = (
             1  # wrapping version
             + 1  # purpose
             + self._SALT_SIZE
@@ -74,7 +81,7 @@ class AtRestKeyManager:
             + 16  # authentication tag
         )
 
-        if not isinstance(wrapped, bytes) or len(wrapped) < minimum_size:
+        if not isinstance(wrapped, bytes) or len(wrapped) != expected_size:
             raise ValueError("Invalid wrapped DEK")
 
         if not isinstance(secret, str) or not secret:
@@ -127,7 +134,7 @@ class AtRestKeyManager:
             r=self._SCRYPT_R,
             p=self._SCRYPT_P,
         ).derive(
-            b"GarlicSMTP at-rest KEK v2\x00"
+            b"GarlicSMTP at-rest KEK v3\x00"
             + purpose_id
             + b"\x00"
             + secret.encode("utf-8")

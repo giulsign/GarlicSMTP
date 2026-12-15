@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import secrets
 
@@ -25,17 +27,26 @@ class MemoryAuthenticator(Authenticator):
         username: str,
         password: str,
     ) -> bool:
+        if (
+            not isinstance(username, str)
+            or not isinstance(password, str)
+        ):
+            return False
+
         expected_password = self._credentials.get(
             username
         )
 
-        if expected_password is None:
+        if not isinstance(expected_password, str):
             return False
 
-        return secrets.compare_digest(
-            expected_password,
-            password,
-        )
+        try:
+            return secrets.compare_digest(
+                expected_password.encode("utf-8"),
+                password.encode("utf-8"),
+            )
+        except UnicodeEncodeError:
+            return False
 
     def add_user(
         self,

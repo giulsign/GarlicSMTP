@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import pytest
 from types import SimpleNamespace
@@ -5766,3 +5768,347 @@ def test_application_view_model_controls_custom_address_policy():
 
     assert view_model.custom_addresses_enabled is False
     assert policy.custom_addresses_enabled is False
+
+
+@pytest.mark.parametrize(
+    "website_enabled, custom_enabled",
+    [
+        (True, False),
+        (True, True),
+        (False, False),
+        (False, True),
+    ],
+)
+def test_run_gui_disables_persisted_website_before_build(
+    tmp_path,
+    monkeypatch,
+    website_enabled,
+    custom_enabled,
+):
+    import tomllib
+
+    paths = ApplicationPaths(
+        root_dir=tmp_path / "garlicsmtp",
+    )
+
+    dek = bytes(range(32))
+
+    website_index = tmp_path / "website" / "index.html"
+    website_index.parent.mkdir()
+    website_index.write_text(
+        "<html><body>Test website</body></html>",
+        encoding="utf-8",
+    )
+
+    paths.settings_file.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    original_configuration = (
+        "[tor]\n"
+        f"onion_website_enabled = {str(website_enabled).lower()}\n"
+        f'onion_website_index_path = "{website_index}"\n'
+        f"onion_custom_page_enabled = {str(custom_enabled).lower()}\n"
+        'onion_custom_page_path = "custom.html"\n'
+        "\n"
+        "[smtp]\n"
+        "port = 2525\n"
+    )
+
+    paths.settings_file.write_text(
+        original_configuration,
+        encoding="utf-8",
+    )
+
+    observed = {}
+
+    class FakeRoot:
+
+        def title(self, value):
+            pass
+
+        def geometry(self, value):
+            pass
+
+        def protocol(self, name, callback):
+            pass
+
+        def mainloop(self):
+            pass
+
+        def withdraw(self):
+            pass
+
+        def deiconify(self):
+            pass
+
+        def iconphoto(self, default, image):
+            pass
+
+        def destroy(self):
+            pass
+
+    class FakeWindow:
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def pack(self, **kwargs):
+            pass
+
+        def close(self):
+            pass
+
+    def fake_build_view_model(*, paths, dek):
+        with paths.settings_file.open("rb") as config:
+            observed.update(
+                tomllib.load(config)["tor"]
+            )
+
+        return object()
+
+    monkeypatch.setattr(
+        gui_application.tk,
+        "Tk",
+        FakeRoot,
+    )
+
+    monkeypatch.setattr(
+        gui_application.tk,
+        "PhotoImage",
+        lambda **kwargs: object(),
+    )
+
+    monkeypatch.setattr(
+        gui_application,
+        "MainWindow",
+        FakeWindow,
+    )
+
+    monkeypatch.setattr(
+        gui_application,
+        "build_view_model",
+        fake_build_view_model,
+    )
+
+    result = gui_application.run_gui(
+        ["garlicsmtp-gui"],
+        paths=paths,
+        authenticate=lambda **kwargs: dek,
+    )
+
+    assert result == 0
+
+    assert observed["onion_website_enabled"] is False
+
+    assert observed["onion_website_index_path"] == str(
+        website_index
+    )
+
+    assert observed["onion_custom_page_enabled"] is custom_enabled
+
+    assert observed["onion_custom_page_path"] == "custom.html"
+
+    with paths.settings_file.open("rb") as config:
+        saved_configuration = tomllib.load(config)
+
+    assert saved_configuration["smtp"]["port"] == 2525
+
+    if not website_enabled:
+        assert paths.settings_file.read_text(
+            encoding="utf-8",
+        ) == original_configuration
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        PermissionError("Permission denied"),
+        OSError("Filesystem error"),
+        RuntimeError("Writer failure"),
+        None,
+    ],
+    ids=[
+        "permission-denied",
+        "filesystem-error",
+        "writer-failure",
+        "invalid-toml",
+    ],
+)
+def test_run_gui_blocks_build_when_website_reset_fails(
+    tmp_path,
+    monkeypatch,
+    failure,
+):
+    import tomllib
+
+    paths = ApplicationPaths(
+        root_dir=tmp_path / "garlicsmtp",
+    )
+
+    paths.settings_file.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    if failure is None:
+        original_configuration = "[tor\n"
+    else:
+        original_configuration = (
+            "[tor]\n"
+            "onion_website_enabled = true\n"
+            'onion_website_index_path = "index.html"\n'
+        )
+
+    paths.settings_file.write_text(
+        original_configuration,
+        encoding="utf-8",
+    )
+
+    events = []
+
+    class FakeRoot:
+
+        def title(self, value):
+            pass
+
+        def geometry(self, value):
+            pass
+
+        def withdraw(self):
+            pass
+
+        def iconphoto(self, default, image):
+            pass
+
+        def destroy(self):
+            events.append("destroy")
+
+    def fake_build_view_model(**kwargs):
+        events.append("build")
+        pytest.fail(
+            "Application context must not be built"
+        )
+
+    def fake_save_website(self, **kwargs):
+        events.append("reset")
+        raise failure
+
+    monkeypatch.setattr(
+        gui_application.tk,
+        "Tk",
+        FakeRoot,
+    )
+
+    monkeypatch.setattr(
+        gui_application.tk,
+        "PhotoImage",
+        lambda **kwargs: object(),
+    )
+
+    monkeypatch.setattr(
+        gui_application,
+        "build_view_model",
+        fake_build_view_model,
+    )
+
+    if failure is not None:
+        monkeypatch.setattr(
+            gui_application.OnionPagePreferences,
+            "save_website",
+            fake_save_website,
+        )
+
+    expected_exception = (
+        type(failure)
+        if failure is not None
+        else tomllib.TOMLDecodeError
+    )
+
+    with pytest.raises(expected_exception):
+        gui_application.run_gui(
+            ["garlicsmtp-gui"],
+            paths=paths,
+            authenticate=lambda **kwargs: bytes(range(32)),
+        )
+
+    assert events == (
+        ["reset", "destroy"]
+        if failure is not None
+        else ["destroy"]
+    )
+
+    assert paths.settings_file.read_text(
+        encoding="utf-8",
+    ) == original_configuration
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        PermissionError,
+        FileNotFoundError,
+        OSError,
+    ],
+)
+def test_handle_forgot_password_handles_storage_errors(
+    tmp_path,
+    monkeypatch,
+    failure,
+):
+    paths = ApplicationPaths(
+        root_dir=tmp_path / "garlicsmtp",
+    )
+
+    master = object()
+    messages = []
+
+    monkeypatch.setattr(
+        gui_application,
+        "prompt_password_reset",
+        lambda master: (
+            "test-user",
+            "old-recovery-key",
+            "NewPassword123!",
+        ),
+    )
+
+    def fail_recovery(**kwargs):
+        raise failure("Sensitive internal diagnostic")
+
+    monkeypatch.setattr(
+        gui_application,
+        "recover_application_password",
+        fail_recovery,
+    )
+
+    monkeypatch.setattr(
+        gui_application.messagebox,
+        "showerror",
+        lambda title, message, *, parent: messages.append(
+            (title, message, parent)
+        ),
+    )
+
+    monkeypatch.setattr(
+        gui_application.messagebox,
+        "showinfo",
+        lambda *args, **kwargs: pytest.fail(
+            "Recovery must not report success"
+        ),
+    )
+
+    gui_application.handle_forgot_password(
+        paths=paths,
+        master=master,
+    )
+
+    assert messages == [
+        (
+            "GarlicSMTP password recovery",
+            "Password recovery could not be completed. "
+            "Check the account credentials and try again.",
+            master,
+        )
+    ]

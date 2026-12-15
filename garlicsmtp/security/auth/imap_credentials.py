@@ -1,12 +1,15 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
-
+# SPDX-License-Identifier: AGPL-3.0-only
+#
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
-
+import os
 import json
 from pathlib import Path
 import stat
+import tempfile
 
 from garlicsmtp.security.auth.password_hasher import (
     PasswordHasher,
@@ -51,15 +54,24 @@ class ImapCredentialStore:
             ),
         }
 
-        with self.path.open(
-            "x",
+        file_descriptor = os.open(
+            self.path,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+            0o600,
+        )
+
+        with os.fdopen(
+            file_descriptor,
+            "w",
             encoding="utf-8",
         ) as credentials_file:
+            os.fchmod(
+                credentials_file.fileno(),
+                0o600,
+            )
             credentials_file.write(
                 json.dumps(data)
             )
-
-        self.path.chmod(0o600)
 
     def reset_password(
         self,
@@ -82,19 +94,52 @@ class ImapCredentialStore:
             ),
         }
 
-        self.path.write_text(
-            json.dumps(data),
-            encoding="utf-8",
-        )
+        temporary_path = None
 
-        self.path.chmod(0o600)
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=self.path.parent,
+                prefix=f".{self.path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as credentials_file:
+                temporary_path = Path(
+                    credentials_file.name
+                )
+
+                os.fchmod(
+                    credentials_file.fileno(),
+                    0o600,
+                )
+
+                credentials_file.write(
+                    json.dumps(data)
+                )
+
+                credentials_file.flush()
+                os.fsync(
+                    credentials_file.fileno()
+                )
+
+            os.replace(
+                temporary_path,
+                self.path,
+            )
+
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(
+                    missing_ok=True
+                )
 
     def validate(
         self,
     ) -> None:
         file_stat = self.path.lstat()
 
-        if stat.S_ISLNK(
+        if not stat.S_ISREG(
             file_stat.st_mode
         ):
             raise ValueError(
@@ -122,7 +167,8 @@ class ImapCredentialStore:
             ) from exc
 
         if (
-            "username" not in data
+            not isinstance(data, dict)
+            or "username" not in data
             or "password_hash" not in data
         ):
             raise ValueError(
@@ -134,19 +180,8 @@ class ImapCredentialStore:
                 "Invalid IMAP credentials"
             )
 
-        password_hash = data["password_hash"]
-
-        if (
-            not isinstance(
-                password_hash,
-                str,
-            )
-            or len(
-                password_hash.split("$")
-            ) != 7
-            or not password_hash.startswith(
-                "scrypt$"
-            )
+        if not PasswordHasher().validate_hash(
+            data["password_hash"]
         ):
             raise ValueError(
                 "Invalid IMAP credentials"

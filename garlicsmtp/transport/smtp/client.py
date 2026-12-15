@@ -1,12 +1,15 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from garlicsmtp.models import MailMessage
 from garlicsmtp.transport.smtp.connection import SMTPConnection
 from garlicsmtp.transport.smtp.protocol import SMTPClientProtocol
 from garlicsmtp.storage.serializer import MessageSerializer
+from garlicsmtp.transport.smtp.exceptions import SMTPClientError
 
 
 class SMTPClient:
@@ -63,9 +66,12 @@ class SMTPClient:
             self.serialize_message(message),
         )
 
-        self.protocol.quit()
-
-        self._session_prepared = False
+        try:
+            self.protocol.quit()
+        except (SMTPClientError, OSError):
+            pass
+        finally:
+            self._session_prepared = False
 
         return True
 

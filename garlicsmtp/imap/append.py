@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from __future__ import annotations
 
@@ -188,6 +190,7 @@ class _AppendCursor:
 
 
 class IMAPAppendParser:
+    MAX_LITERAL_SIZE = 2 * 1024 * 1024
     _LITERAL_PATTERN = re.compile(
         r"\{([0-9]+)(\+)?\}"
     )
@@ -266,13 +269,21 @@ class IMAPAppendParser:
             )
 
         items: list[IMAPAppendItem] = []
+        total_literal_size = 0
 
         while not cursor.at_end():
-            items.append(
-                cls._parse_item(
-                    cursor
+            item = cls._parse_item(cursor)
+
+            if (
+                item.literal_size
+                > cls.MAX_LITERAL_SIZE - total_literal_size
+            ):
+                raise IMAPAppendError(
+                    "APPEND literal size limit exceeded"
                 )
-            )
+
+            total_literal_size += item.literal_size
+            items.append(item)
 
             cursor.skip_spaces()
 
@@ -498,9 +509,21 @@ class IMAPAppendParser:
 
         cursor.position = match.end()
 
-        literal_size = int(
-            match.group(1)
-        )
+        literal_digits = match.group(1).lstrip("0") or "0"
+        max_digits = str(cls.MAX_LITERAL_SIZE)
+
+        if (
+            len(literal_digits) > len(max_digits)
+            or (
+                len(literal_digits) == len(max_digits)
+                and literal_digits > max_digits
+            )
+        ):
+            raise IMAPAppendError(
+                "APPEND literal size limit exceeded"
+            )
+
+        literal_size = int(literal_digits)
 
         non_synchronizing = (
             match.group(2) is not None

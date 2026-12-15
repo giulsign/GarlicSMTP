@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from garlicsmtp.transport.smtp.connection import SMTPConnection
 from garlicsmtp.transport.smtp.reply import SMTPServerReply
@@ -9,6 +11,9 @@ from garlicsmtp.transport.smtp.exceptions import SMTPClientError
 
 
 class SMTPClientProtocol:
+
+    MAX_REPLY_LINES = 256
+    MAX_REPLY_BYTES = 512 * 1024
 
     def __init__(self, connection: SMTPConnection):
         self.connection = connection
@@ -21,6 +26,13 @@ class SMTPClientProtocol:
                 "SMTP server closed the connection"
             )
 
+        reply_bytes = len(first_line.encode("utf-8"))
+
+        if reply_bytes > self.MAX_REPLY_BYTES:
+            raise SMTPClientError(
+                "SMTP reply exceeds maximum byte size"
+            )
+
         reply = self.parse_reply(first_line)
 
         if len(first_line) < 4 or first_line[3] != "-":
@@ -30,11 +42,23 @@ class SMTPClientProtocol:
         expected_code = str(reply.code)
 
         while True:
+            if len(messages) >= self.MAX_REPLY_LINES:
+                raise SMTPClientError(
+                    "SMTP reply exceeds maximum line count"
+                )
+
             line = self.connection.receive_line()
 
             if line is None:
                 raise SMTPClientError(
                     "SMTP server closed a multiline reply"
+                )
+
+            reply_bytes += len(line.encode("utf-8"))
+
+            if reply_bytes > self.MAX_REPLY_BYTES:
+                raise SMTPClientError(
+                    "SMTP reply exceeds maximum byte size"
                 )
 
             if len(line) < 4:

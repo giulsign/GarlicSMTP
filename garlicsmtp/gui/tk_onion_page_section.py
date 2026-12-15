@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -18,6 +20,7 @@ class OnionPageSection(ttk.LabelFrame):
         parent,
         *,
         preferences: OnionPagePreferences,
+        on_website_configuration_saved=None,
     ) -> None:
         super().__init__(
             parent,
@@ -26,6 +29,9 @@ class OnionPageSection(ttk.LabelFrame):
         )
 
         self.preferences = preferences
+        self.on_website_configuration_saved = (
+            on_website_configuration_saved
+        )
 
         selection = self._try_load_initial_selection()
 
@@ -253,12 +259,44 @@ class OnionPageSection(ttk.LabelFrame):
                         "Website HTML file does not exist"
                     )
 
+                if not messagebox.askyesno(
+                    "Confirm Onion website publication",
+                    "Publishing an Onion website may expose "
+                    "files in the selected website directory "
+                    "to Tor users.\n\n"
+                    "Make sure this directory contains only "
+                    "files you intend to publish. Do not "
+                    "include private or confidential "
+                    "information.\n\n"
+                    "Do you want to continue?",
+                    parent=self,
+                    default="no",
+                    icon="warning",
+                ):
+                    return
+
             self.save_combined_selection(
                 custom_enabled=self.enabled_var.get(),
                 custom_html_path=self.html_path_var.get(),
                 website_enabled=website_enabled,
                 website_index_path=website_html_path,
             )
+
+            callback = getattr(
+                self,
+                "on_website_configuration_saved",
+                None,
+            )
+
+            if callback is not None:
+                callback(
+                    enabled=website_enabled,
+                    index_path=(
+                        str(website_file)
+                        if website_enabled
+                        else None
+                    ),
+                )
         
         except (OSError, ValueError, TypeError, RuntimeError) as exc:
 

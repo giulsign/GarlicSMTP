@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from abc import ABC, abstractmethod
 import base64
@@ -54,11 +56,24 @@ class Ed25519MessageVerifier(MessageVerifier):
         self,
         message: MailMessage,
     ) -> VerificationStatus:
-        signature_value = message.headers.get(
-            SIGNATURE_HEADER
-        )
+        signature_value = None
+        signature_found = False
 
-        if signature_value is None:
+        for name, value in message.headers.fields.items():
+            if not isinstance(name, str):
+                return VerificationStatus.INVALID
+
+            if name.lower() == SIGNATURE_HEADER.lower():
+                if signature_found:
+                    return VerificationStatus.INVALID
+
+                if not isinstance(value, str):
+                    return VerificationStatus.INVALID
+
+                signature_found = True
+                signature_value = value
+
+        if not signature_found:
             return VerificationStatus.UNSIGNED
 
         try:

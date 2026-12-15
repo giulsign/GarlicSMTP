@@ -1,9 +1,12 @@
 # Copyright (c) 2026 Giuliano Signorelli
-# SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # See LICENSE for the full license terms.
+# See NOTICE for additional terms under Section 7 of the AGPL.
+# See COMMERCIAL-LICENSE.md for alternative licensing options.
 
 from socket import socket
+import time
 
 
 class SMTPConnection:
@@ -20,10 +23,14 @@ class SMTPConnection:
         self,
         client: socket,
         address: tuple[str, int],
+        deadline: float | None = None,
+        idle_timeout: float | None = None,
     ):
         self.client = client
         self.address = address
         self._buffer = b""
+        self.deadline = deadline
+        self.idle_timeout = idle_timeout
 
     @property
     def ip(self) -> str:
@@ -33,13 +40,57 @@ class SMTPConnection:
     def port(self) -> int:
         return self.address[1]
 
-    def send(self, data: bytes) -> None:
+    def send(self, data: bytes):
+        timeout = self.idle_timeout
+
+        if self.deadline is not None:
+            remaining = self.deadline - time.monotonic()
+
+            if remaining <= 0:
+                raise TimeoutError(
+                    "SMTP session deadline exceeded"
+                )
+
+            timeout = (
+                remaining
+                if timeout is None
+                else min(timeout, remaining)
+            )
+
+        if timeout is not None:
+            self.client.settimeout(timeout)
+
         self.client.sendall(data)
 
     def receive(self) -> bytes:
+        timeout = self.idle_timeout
+
+        if self.deadline is not None:
+            remaining = self.deadline - time.monotonic()
+
+            if remaining <= 0:
+                raise TimeoutError(
+                    "SMTP session deadline exceeded"
+                )
+
+            timeout = (
+                remaining
+                if timeout is None
+                else min(timeout, remaining)
+            )
+
+        if timeout is not None:
+            self.client.settimeout(timeout)
+
         return self.client.recv(self.BUFFER_SIZE)
 
     def receive_line(self) -> str | None:
+        if self.deadline is not None:
+            if time.monotonic() >= self.deadline:
+                raise TimeoutError(
+                    "SMTP session deadline exceeded"
+                )
+            
         while b"\n" not in self._buffer:
             data = self.receive()
 
