@@ -176,3 +176,10 @@ The mechanism used to fulfil this obligation should account for the interfaces t
 See [LICENSE](LICENSE), [NOTICE](NOTICE), [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 Copyright © 2026 Giuliano Signorelli — GarlicSMTP Project.
+
+
+### Post-release documentation update
+
+Following publication, the public repository documentation and duplicate licensing documents were synchronized with Alpha v0.1.5 on the `main` branch.
+
+These documentation-only updates do not change the released software. The original `v0.1.5-alpha` tag remains unchanged to preserve release integrity and reproducibility.
