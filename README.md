@@ -101,6 +101,7 @@ After installation, use the desktop launcher or:
 ```
 
 Follow first-run account setup and keep the offline recovery key securely off the device. The IMAP service password is separate from the GUI password. If Tor-cookie group membership changes, a full graphical logout and login may be necessary.
+For a more practical graphical guide check [GarlicSMTP-GUI-User-Guide-v0.1.5-en-draft03.pdf](docs/GarlicSMTP-GUI-User-Guide-v0.1.5-en-draft03.pdf)
 
 ### Existing installations
 
